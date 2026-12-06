@@ -2,52 +2,16 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <new>
 
 #include "math/cas/expand.hpp"
 #include "math/cas/poly.hpp"
+#include "math/cas/roots.hpp"
 #include "math/cas/simplify.hpp"
 
 namespace math::cas {
 
 namespace {
-
-constexpr int kMaxDeg = 6;
-constexpr long kDivisorLimit = 100000;  // skip integer-root search above this
-
-long igcd(long a, long b) {
-    a = std::labs(a);
-    b = std::labs(b);
-    while (b != 0) {
-        const long t = a % b;
-        a = b;
-        b = t;
-    }
-    return a;
-}
-
-// Horner evaluation of a low-first coefficient array at x.
-double poly_eval(const double* a, int deg, double x) {
-    double acc = a[deg];
-    for (int i = deg - 1; i >= 0; --i) {
-        acc = acc * x + a[i];
-    }
-    return acc;
-}
-
-// Divide low-first poly a[0..*deg] by (x - root) in place (root is a root, so
-// the remainder is ~0); reduces *deg by one.
-void synth_divide(double* a, int* deg, double root) {
-    const int d = *deg;
-    double q[kMaxDeg + 1];
-    q[d - 1] = a[d];
-    for (int i = d - 1; i >= 1; --i) {
-        q[i - 1] = a[i] + root * q[i];
-    }
-    for (int i = 0; i < d; ++i) {
-        a[i] = q[i];
-    }
-    *deg = d - 1;
-}
 
 Expr* var_pow(char var, int p) {
     if (p == 0) {
@@ -77,99 +41,87 @@ Expr* build_poly(const double* a, int deg, char var) {
 }  // namespace
 
 Expr* factor(const Expr* expr, char var) {
-    Expr* f = expand(expr);
-    if (f == nullptr) {
+    if (expr == nullptr) {
         return nullptr;
     }
-    double c[kMaxDeg + 1];
+    // Working state in pool scratch, not on core 0's 4 KB stack (D45).
+    struct Work {
+        RationalFactors rf;
+        double c[kRootsMaxDeg + 1];
+        cplx cc[kRootsMaxDeg + 1];
+    };
+    ScratchScope scope;
+    auto* wp = static_cast<Work*>(scope.alloc(sizeof(Work), alignof(Work)));
+    if (wp == nullptr) {
+        return nullptr;
+    }
+    Work& w = *new (wp) Work();
+    double* c = w.c;
     int deg = 0;
-    if (!poly_coeffs(f, var, c, kMaxDeg, &deg) || deg < 1) {
-        return simplify(f);  // not a (>=deg 1) polynomial in var
+    // Coefficients straight from the tree (no pool use, so large factored
+    // input cannot run out of arena); expand() only as the fallback.
+    bool ok = poly_from_tree(expr, var, w.cc, kRootsMaxDeg, &deg);
+    for (int i = 0; ok && i <= deg; ++i) {
+        ok = w.cc[i].imag() == 0.0;
+        c[i] = w.cc[i].real();
+    }
+    if (!ok) {
+        Expr* f = expand(expr);
+        if (f == nullptr) {
+            return nullptr;
+        }
+        if (!poly_coeffs(f, var, c, kRootsMaxDeg, &deg) || deg < 1) {
+            return simplify(f);  // not a (>=deg 1) polynomial in var
+        }
+    }
+    if (deg < 1) {
+        return simplify(build_poly(c, deg, var));
     }
 
-    // Lowest power of var present -> x^k common factor.
-    int k = 0;
-    while (k <= deg && c[k] == 0.0) {
-        ++k;
-    }
-    int m = deg - k;
-    double r[kMaxDeg + 1];
-    for (int i = 0; i <= m; ++i) {
-        r[i] = c[k + i];
-    }
+    RationalFactors& rf = w.rf;
+    factor_rational(c, deg, &rf);
 
-    // Integer content (GCD of coefficients) when all are integers.
-    double content = 1.0;
-    bool all_int = true;
-    for (int i = 0; i <= m; ++i) {
-        if (std::floor(r[i]) != r[i]) {
-            all_int = false;
-        }
+    // Nothing to show when the polynomial is a single irreducible factor
+    // with no content to pull out: return it in expanded form.
+    int pieces = (rf.var_pow > 0 ? 1 : 0) + (rf.rest_deg >= 1 ? 1 : 0);
+    for (int i = 0; i < rf.nlin; ++i) {
+        pieces += rf.lin[i].mult;
     }
-    if (all_int) {
-        long g = 0;
-        for (int i = 0; i <= m; ++i) {
-            g = igcd(g, static_cast<long>(std::llround(r[i])));
-        }
-        if (g > 1) {
-            content = static_cast<double>(g);
-            for (int i = 0; i <= m; ++i) {
-                r[i] /= content;
-            }
-        }
+    for (int i = 0; i < rf.nquad; ++i) {
+        pieces += rf.quad[i].mult;
     }
-
-    // Extract integer roots (rational-root theorem, q = 1) via synthetic div.
-    Expr* lin[kMaxDeg];
-    int nlin = 0;
-    bool changed = true;
-    while (m >= 1 && changed && nlin < kMaxDeg) {
-        changed = false;
-        const long c0 = static_cast<long>(std::llround(r[0]));
-        if (c0 == 0) {
-            break;
-        }
-        const long lim = std::labs(c0);
-        if (lim > kDivisorLimit) {
-            break;
-        }
-        for (long d = 1; d <= lim && !changed; ++d) {
-            if (c0 % d != 0) {
-                continue;
-            }
-            for (int sgn = -1; sgn <= 1 && !changed; sgn += 2) {
-                const auto root = static_cast<double>(sgn * d);
-                if (std::fabs(poly_eval(r, m, root)) < 1e-7) {
-                    lin[nlin++] = Expr::add(Expr::var(var), Expr::num(-root));
-                    synth_divide(r, &m, root);
-                    changed = true;
-                }
-            }
-        }
-    }
-
-    const bool progressed = (k > 0) || (content != 1.0) || (nlin > 0);
-    if (!progressed) {
-        return simplify(f);  // irreducible by these methods
+    if (pieces <= 1 && rf.scale == 1.0) {
+        return simplify(build_poly(c, deg, var));  // the expanded form
     }
 
     Expr* result = nullptr;
-    auto mul_in = [&](Expr* e) { result = (result == nullptr) ? e : Expr::mul(result, e); };
-    if (content != 1.0) {
-        mul_in(Expr::num(content));
-    }
-    if (k > 0) {
-        mul_in(var_pow(var, k));
-    }
-    for (int i = 0; i < nlin; ++i) {
-        mul_in(lin[i]);
-    }
-    if (m == 0) {
-        if (r[0] != 1.0) {
-            mul_in(Expr::num(r[0]));
+    auto mul_in = [&](Expr* e, int mult) {
+        if (mult > 1) {
+            e = Expr::pow(e, Expr::num(mult));
         }
-    } else {
-        mul_in(build_poly(r, m, var));
+        result = (result == nullptr) ? e : Expr::mul(result, e);
+    };
+    if (rf.scale != 1.0) {
+        mul_in(Expr::num(rf.scale), 1);
+    }
+    if (rf.var_pow > 0) {
+        mul_in(var_pow(var, rf.var_pow), 1);
+    }
+    for (int i = 0; i < rf.nlin; ++i) {
+        const auto& l = rf.lin[i];
+        Expr* x = (l.q == 1.0) ? Expr::var(var) : Expr::mul(Expr::num(l.q), Expr::var(var));
+        mul_in(Expr::add(x, Expr::num(-l.p)), l.mult);
+    }
+    for (int i = 0; i < rf.nquad; ++i) {
+        const auto& q = rf.quad[i];
+        const double qc[3] = {q.c, q.b, q.a};
+        mul_in(build_poly(qc, 2, var), q.mult);
+    }
+    if (rf.rest_deg >= 1) {
+        mul_in(build_poly(rf.rest, rf.rest_deg, var), 1);
+    }
+    if (result == nullptr) {
+        result = Expr::num(rf.scale);
     }
     return simplify(result);
 }

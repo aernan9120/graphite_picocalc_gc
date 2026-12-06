@@ -93,6 +93,7 @@ set(GRAPHITE_PORTABLE_SOURCES
     ${GRAPHITE_ROOT}/src/math/cas/derivative.cpp
     ${GRAPHITE_ROOT}/src/math/cas/expand.cpp
     ${GRAPHITE_ROOT}/src/math/cas/poly.cpp
+    ${GRAPHITE_ROOT}/src/math/cas/roots.cpp
     ${GRAPHITE_ROOT}/src/math/cas/solve.cpp
     ${GRAPHITE_ROOT}/src/math/cas/factor.cpp
     ${GRAPHITE_ROOT}/src/math/cas/integrate.cpp

@@ -4,6 +4,7 @@
 // with the Stage 1 simplifier.
 
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstring>
 
@@ -513,6 +514,108 @@ void check_solve_numeric(const char* eq, char var, int count) {
     }
 }
 
+// Complex evaluation of a solution/equation tree (i = imaginary unit).
+// Covers the node shapes solve() emits: numbers, x, i, sums, products,
+// integer powers, negation and sqrt of a real.
+std::complex<double> ceval(const Expr* e, char var, std::complex<double> xv) {
+    using C = std::complex<double>;
+    switch (e->type) {
+        case ExprType::kNum:
+            return e->num_val;
+        case ExprType::kVar:
+            if (e->var_name == var) {
+                return xv;
+            }
+            return e->var_name == 'i' ? C(0.0, 1.0) : C(NAN, 0.0);
+        case ExprType::kAdd: {
+            C acc = 0.0;
+            for (const Expr* c = e->child; c != nullptr; c = c->next) {
+                acc += ceval(c, var, xv);
+            }
+            return acc;
+        }
+        case ExprType::kMul: {
+            C acc = 1.0;
+            for (const Expr* c = e->child; c != nullptr; c = c->next) {
+                acc *= ceval(c, var, xv);
+            }
+            return acc;
+        }
+        case ExprType::kPow:
+            return std::pow(ceval(e->child, var, xv), ceval(e->child->next, var, xv));
+        case ExprType::kNeg:
+            return -ceval(e->child, var, xv);
+        case ExprType::kFunc:
+            if (std::strcmp(e->func_name, "sqrt") == 0) {
+                return std::sqrt(ceval(e->child, var, xv));
+            }
+            return C(NAN, 0.0);
+        default:
+            return C(NAN, 0.0);
+    }
+}
+
+// solve(eq) in the given mode has `count` distinct roots, each a (complex)
+// zero of the equation.
+void check_solve_roots(const char* eq, bool allow_complex, int count) {
+    g_cas_pool.reset();
+    Expr* e = parse_expr(eq, nullptr);
+    ++g_checks;
+    if (e == nullptr || !e->is_eq()) {
+        ++g_failures;
+        std::printf("FAIL: parse null/non-eq in solve(\"%s\")\n", eq);
+        return;
+    }
+    Expr* f = Expr::add(e->child->clone(), Expr::neg(e->child->next->clone()));
+    SolveResult r = solve(e, 'x', allow_complex);
+    if (r.count != count) {
+        ++g_failures;
+        std::printf("FAIL: solve(\"%s\") count %d != %d\n", eq, r.count, count);
+        return;
+    }
+    for (int j = 0; j < r.count; ++j) {
+        const std::complex<double> xv = ceval(r.solutions[j], 'x', 0.0);
+        const double resid = std::abs(ceval(f, 'x', xv));
+        if (!(resid < 1e-6 * (1.0 + std::abs(xv)))) {
+            ++g_failures;
+            std::printf("FAIL: solve(\"%s\") root %d does not satisfy eqn (|f|=%g)\n", eq, j,
+                        resid);
+            return;
+        }
+        if (!allow_complex && std::fabs(xv.imag()) > 0.0) {
+            ++g_failures;
+            std::printf("FAIL: solve(\"%s\") REAL mode returned a complex root\n", eq);
+            return;
+        }
+    }
+}
+
+// The home-screen text of a CAS call, as the calculator shows it.
+void check_home_text(const char* input, bool allow_complex, const char* want) {
+    const auto r = math::cas::evaluate_home(input, allow_complex);
+    char got[256] = "";
+    std::size_t w = 0;
+    if (r.kind == math::cas::HomeKind::kSolutions) {
+        got[w++] = '{';
+        for (int i = 0; i < r.count; ++i) {
+            if (i > 0) {
+                w += std::snprintf(got + w, sizeof(got) - w, ", ");
+            }
+            w += math::cas::expr_to_string(r.solutions[i], got + w, sizeof(got) - w);
+        }
+        std::snprintf(got + w, sizeof(got) - w, "}");
+    } else if (r.kind == math::cas::HomeKind::kExpr) {
+        math::cas::expr_to_string(r.result, got, sizeof(got));
+    } else if (r.kind == math::cas::HomeKind::kError) {
+        std::snprintf(got, sizeof(got), "ERROR: %s", r.error);
+    }
+    ++g_checks;
+    if (std::strcmp(got, want) != 0) {
+        ++g_failures;
+        std::printf("FAIL: %s -> \"%s\", expected \"%s\"\n", input, got, want);
+    }
+}
+
 // factor(input) equals expected structurally and is value-equal to input.
 void check_factor(const char* input, const char* expected) {
     g_cas_pool.reset();
@@ -553,6 +656,25 @@ void test_factor() {
     check_factor("2x + 4", "2*(x+2)");
     check_factor("x^4 - 5x^2 + 4", "(x-1)*(x+1)*(x-2)*(x+2)");
     check_factor("x^2 + 1", "x^2 + 1");  // irreducible over the reals
+    // Rational (non-integer) roots: leading coefficient != 1.
+    check_factor("6x^2 + 5x + 1", "(2x+1)*(3x+1)");
+    check_factor("4x^2 - 1", "(2x-1)*(2x+1)");
+    check_factor("2x^3 - 3x^2 - 3x + 2", "(x-2)*(x+1)*(2x-1)");
+    // Irreducible quadratic factors of quartics/sextics.
+    check_factor("x^4 + 5x^2 + 4", "(x^2+1)*(x^2+4)");
+    check_factor("x^4 + x^2 + 1", "(x^2+x+1)*(x^2-x+1)");
+    check_factor("x^6 - 1", "(x-1)*(x+1)*(x^2+x+1)*(x^2-x+1)");
+    check_factor("x^4 - 4", "(x^2-2)*(x^2+2)");
+    // Repeated factors come out as powers.
+    check_factor("x^3 - 3x^2 + 3x - 1", "(x-1)^3");
+    check_factor("x^4 + 2x^2 + 1", "(x^2+1)^2");
+    // Fractional content.
+    check_factor("x^3/2 - x/2", "x*(x-1)*(x+1)/2");
+    // Irreducible cubic stays whole.
+    check_factor("x^3 + x + 1", "x^3 + x + 1");
+    // Display: negative middle coefficients print as subtraction.
+    check_home_text("factor(x^3 + 1)", true, "(x + 1)*(x^2 - x + 1)");
+    check_home_text("factor(x^3 - 3x^2 + 4x - 2)", true, "(x - 1)*(x^2 - 2*x + 2)");
 }
 
 // ∫f is validated by the fundamental theorem: d/dx(∫f) == f at sample points.
@@ -653,6 +775,44 @@ void test_solve() {
     }
     const char* e1[] = {"0"};
     check_solve_set("exp(x) = 1", 'x', true, e1, 1);
+
+    // Degree >= 3 (used to report "No solution").
+    const char* cub[] = {"1", "2", "3"};
+    check_solve_set("x^3 - 6x^2 + 11x - 6 = 0", 'x', true, cub, 3);
+    const char* cub2[] = {"-1", "1/2", "2"};
+    check_solve_set("2x^3 - 3x^2 - 3x + 2 = 0", 'x', true, cub2, 3);
+    const char* cub3[] = {"-1", "0", "1"};
+    check_solve_set("x^3 - x = 0", 'x', true, cub3, 3);
+    const char* trip[] = {"1"};
+    check_solve_set("(x-1)^3 = 0", 'x', true, trip, 1);
+    const char* q4[] = {"i", "-i", "2i", "-2i"};
+    check_solve_set("x^4 + 5x^2 + 4 = 0", 'x', true, q4, 4);
+    check_solve_roots("x^3 - 1 = 0", true, 3);    // 1 and two exact complex roots
+    check_solve_roots("x^3 - 1 = 0", false, 1);   // REAL mode keeps only x = 1
+    check_solve_roots("x^3 = 8", true, 3);
+    check_solve_roots("x^3 - 2 = 0", true, 3);    // irrational: numeric
+    check_solve_roots("x^3 + x + 1 = 0", true, 3);
+    check_solve_roots("x^3 + x + 1 = 0", false, 1);
+    check_solve_roots("x^4 + 1 = 0", true, 4);
+    check_solve_roots("x^5 - x = 0", true, 5);
+    check_solve_roots("x^6 - 1 = 0", true, 6);
+    check_solve_roots("x^4 - 3x^3 + x - 7 = 0", true, 4);
+    check_solve_roots("0.5x^3 - 1.25x + 0.1 = 0", true, 3);
+    check_solve_roots("(x^2 - 2)^2 = 0", true, 2);  // repeated irrational pair
+    // Complex coefficients.
+    check_solve_roots("x^2 + i = 0", true, 2);
+    check_solve_roots("x^2 - 2i*x - 1 = 0", true, 1);  // (x - i)^2
+    {
+        g_cas_pool.reset();
+        const SolveResult r = solve(parse_expr("x^4 + 1 = 0", nullptr), 'x', false);
+        check(r.count == 0 && r.complex, "solve x^4+1 (real) -> no real solutions");
+    }
+    // Display: a + b*i order, square factors pulled out of the surd.
+    check_home_text("solve(x^2 + 2x + 5 = 0, x)", true, "{-1 + 2*i, -1 - 2*i}");
+    check_home_text("solve(x^3 - 1 = 0, x)", true,
+                    "{1, -1/2 + sqrt(3)*i / 2, -1/2 - sqrt(3)*i / 2}");
+    check_home_text("solve(x^2 - 2 = 0, x)", true, "{-sqrt(2), sqrt(2)}");
+    check_home_text("solve(x^3 + x + 1 = 0, x)", false, "{-0.6823278038}");
 }
 
 void test_derivative() {

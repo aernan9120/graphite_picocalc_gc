@@ -229,7 +229,7 @@ echo "== Compiling + linking test_calc_api =="
     src/math/solve_expr.cpp src/math/units.cpp \
     src/math/cas/expr.cpp src/math/cas/parser.cpp src/math/cas/serialize.cpp \
     src/math/cas/simplify.cpp src/math/cas/derivative.cpp src/math/cas/expand.cpp \
-    src/math/cas/poly.cpp src/math/cas/solve.cpp src/math/cas/factor.cpp \
+    src/math/cas/poly.cpp src/math/cas/roots.cpp src/math/cas/solve.cpp src/math/cas/factor.cpp \
     src/math/cas/integrate.cpp src/math/cas/cas_eval.cpp \
     src/math/array.cpp src/math/scratch.cpp src/math/lists.cpp src/math/list_ops.cpp \
     src/math/named_lists.cpp src/math/stats.cpp src/math/matrix.cpp \
@@ -264,7 +264,7 @@ echo "== Compiling + linking test_cas =="
     tests/host/test_cas.cpp \
     src/math/cas/expr.cpp src/math/cas/parser.cpp src/math/cas/serialize.cpp \
     src/math/cas/simplify.cpp src/math/cas/derivative.cpp src/math/cas/expand.cpp \
-    src/math/cas/poly.cpp src/math/cas/solve.cpp src/math/cas/factor.cpp \
+    src/math/cas/poly.cpp src/math/cas/roots.cpp src/math/cas/solve.cpp src/math/cas/factor.cpp \
     src/math/cas/integrate.cpp src/math/cas/cas_eval.cpp src/math/cas/exact.cpp \
     src/math/numeric_solve.cpp \
     src/math/engine.cpp src/math/functions.cpp src/math/format.cpp \
