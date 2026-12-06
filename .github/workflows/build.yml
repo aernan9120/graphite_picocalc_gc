@@ -243,9 +243,16 @@ jobs:
       - name: Create GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+        # A release made by hand before CI finishes gets the build attached
+        # rather than failing this job on "already exists".
         run: |
-          gh release create "${{ github.ref_name }}" \
-            --repo "${{ github.repository }}" \
-            --title "${{ github.ref_name }}" \
-            --generate-notes \
-            dist/picocalc_graphcalc-pico2.uf2
+          if gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "${{ github.ref_name }}" --repo "${{ github.repository }}" \
+              --clobber dist/picocalc_graphcalc-pico2.uf2
+          else
+            gh release create "${{ github.ref_name }}" \
+              --repo "${{ github.repository }}" \
+              --title "${{ github.ref_name }}" \
+              --generate-notes \
+              dist/picocalc_graphcalc-pico2.uf2
+          fi
