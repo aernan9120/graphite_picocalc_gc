@@ -72,7 +72,7 @@ typedef enum CalcKind {
 // files).
 typedef enum CalcPersistTarget {
     kCalcPersistVars = 0,  // A-Z / theta / Ans, index -1
-    kCalcPersistGraph,     // Y1-Y7, the window, the mode row, index -1
+    kCalcPersistGraph,     // Y1-Y15, the window, the mode row, index -1
     kCalcPersistList,      // l1-l6, index 0-5
     kCalcPersistMatrix,    // [A]-[J], index 0-9
 } CalcPersistTarget;

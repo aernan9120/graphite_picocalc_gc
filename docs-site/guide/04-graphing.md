@@ -8,7 +8,9 @@ share everything here except the editor and the independent variable.
 ## The Y= editor
 
 Press **`F1`** from anywhere to open the editor for the active graph mode. In
-function mode that is the Y= editor, with **seven slots**, `Y1` through `Y7`.
+function mode that is the Y= editor, with **fifteen slots**, `Y1` through `Y15`
+(ten show at a time; the list scrolls). A Pico 1 has seven, `Y1` through `Y7`,
+to save RAM.
 
 | Key | Action |
 |-----|--------|

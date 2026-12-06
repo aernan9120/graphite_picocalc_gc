@@ -51,7 +51,7 @@ CalcStackRoomFn g_stack_room = nullptr;
 
 // D68's per-run latch: has this script plotted anything yet? False at the
 // start of every top-level exec(), which is what makes a script's graph
-// depend on the script and not on what the previous one left in Y1-Y7.
+// depend on the script and not on what the previous one left in Y1-Y15.
 bool g_plotted_this_run = false;
 
 // calc.show_graph() sets this; the screen that ran the script acts on it
@@ -565,11 +565,13 @@ CalcStatus calc_api_solve(const char* expr, const char* var, int* count, char* o
 
 namespace {
 
-// A Y= slot from a 1-based label, or -1. Callers use "Y1".."Y7" or 1..7;
+// A Y= slot from a 1-based label, or -1. Callers use "Y1".."Yn" or 1..n;
 // the check is the same either way and the message names both.
 int graph_slot(int one_based, const char** err) {
     if (one_based < 1 || one_based > graph::kFunctionSlots) {
-        *err = "Slot must be Y1-Y7";
+        static char msg[24];
+        std::snprintf(msg, sizeof(msg), "Slot must be Y1-Y%d", graph::kFunctionSlots);
+        *err = msg;
         return -1;
     }
     return one_based - 1;
@@ -603,7 +605,9 @@ CalcStatus plot_impl(const char* expr, int* slot, const char** err) {
             ++target;
         }
         if (target >= graph::kFunctionSlots) {
-            *err = "All 7 graph slots used";
+            static char msg[32];
+            std::snprintf(msg, sizeof(msg), "All %d graph slots used", graph::kFunctionSlots);
+            *err = msg;
             return kCalcFailed;
         }
     }

@@ -30,7 +30,7 @@ YFunctions& y_functions() {
 
 platform::Color function_color(int index) {
     using platform::Color;
-    static constexpr Color kPalette[kNumFuncs] = {
+    static constexpr Color kPalette[] = {
         Color::from_rgb(40, 100, 255),  // blue
         Color::from_rgb(230, 40, 40),   // red
         Color::from_rgb(0, 190, 0),     // green
@@ -38,7 +38,18 @@ platform::Color function_color(int index) {
         Color::from_rgb(255, 150, 0),   // orange
         Color::from_rgb(0, 200, 220),   // cyan
         Color::from_rgb(250, 220, 40),  // yellow (dark green was too dim on black)
+        // Y8-Y15 (15 slots, TI-84 CE count): hues spaced away from the
+        // seven above and from the gray grid, all bright enough on black.
+        Color::from_rgb(235, 235, 235),  // white
+        Color::from_rgb(255, 110, 180),  // pink
+        Color::from_rgb(160, 255, 60),   // lime
+        Color::from_rgb(150, 100, 255),  // violet
+        Color::from_rgb(200, 140, 80),   // tan
+        Color::from_rgb(120, 180, 255),  // sky
+        Color::from_rgb(255, 120, 90),   // coral
+        Color::from_rgb(110, 230, 180),  // mint
     };
+    static_assert(sizeof(kPalette) / sizeof(kPalette[0]) >= kNumFuncs, "a color per slot");
     return kPalette[index % kNumFuncs];
 }
 
@@ -46,7 +57,7 @@ platform::Color function_color_dim(int index) {
     using platform::Color;
     // The palette above at ~40% brightness: visibly "the same hue" but
     // dark enough that the curve and grid stay readable on top (4D.11).
-    static constexpr Color kDim[kNumFuncs] = {
+    static constexpr Color kDim[] = {
         Color::from_rgb(16, 40, 100),  // blue
         Color::from_rgb(92, 16, 16),   // red
         Color::from_rgb(0, 76, 0),     // green
@@ -54,7 +65,16 @@ platform::Color function_color_dim(int index) {
         Color::from_rgb(102, 60, 0),   // orange
         Color::from_rgb(0, 80, 88),    // cyan
         Color::from_rgb(100, 88, 16),  // yellow
+        Color::from_rgb(94, 94, 94),   // white
+        Color::from_rgb(102, 44, 72),  // pink
+        Color::from_rgb(64, 102, 24),  // lime
+        Color::from_rgb(60, 40, 102),  // violet
+        Color::from_rgb(80, 56, 32),   // tan
+        Color::from_rgb(48, 72, 102),  // sky
+        Color::from_rgb(102, 48, 36),  // coral
+        Color::from_rgb(44, 92, 72),   // mint
     };
+    static_assert(sizeof(kDim) / sizeof(kDim[0]) >= kNumFuncs, "a color per slot");
     return kDim[index % kNumFuncs];
 }
 
@@ -85,7 +105,7 @@ void migrate_legacy_files(platform::Storage& fs) {
         g_window = w;
     }
 
-    char buf[kNumFuncs * 104];
+    char buf[graph::kFunctionSlotsV6 * 104];  // the legacy file held 7
     const int n = fs.read_file(kFuncsPath, reinterpret_cast<uint8_t*>(buf), sizeof(buf) - 1);
     if (n <= 0) {
         return;
@@ -93,7 +113,7 @@ void migrate_legacy_files(platform::Storage& fs) {
     buf[n] = 0;
     char* line = buf;
     int slot = 0;
-    while (line != nullptr && *line != 0 && slot < kNumFuncs) {
+    while (line != nullptr && *line != 0 && slot < graph::kFunctionSlotsV6) {
         char* nl = std::strchr(line, '\n');
         if (nl != nullptr) {
             *nl = 0;

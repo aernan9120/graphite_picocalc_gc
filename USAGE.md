@@ -336,8 +336,8 @@ with `ESC`, or one that fails, loses whatever it had not saved yet.
 call it from the top level of your script rather than from inside a function.
 
 **`calc.plot()` replaces your Y= functions.** The first `plot()` a script runs
-clears all seven slots, and later calls fill Y2, Y3 and so on; an eighth is an
-error. This is deliberate — it means a script draws what it asks for and not
+clears all fifteen slots (seven on a Pico 1), and later calls fill Y2, Y3 and so
+on; one more than that is an error. This is deliberate — it means a script draws what it asks for and not
 whatever was left over — but it is **permanent**: graph state is saved, so
 your own functions do not come back after a power cycle. Keep anything you
 care about in a note before running someone else's plotting script.

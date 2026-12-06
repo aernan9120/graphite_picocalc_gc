@@ -5,7 +5,7 @@
 
 namespace apps {
 
-constexpr int kNumFuncs = graph::kFunctionSlots;  // Y1..Y7
+constexpr int kNumFuncs = graph::kFunctionSlots;  // Y1..Y15
 
 // The structs moved to graph/ with task 2.2 (GraphState is the single
 // source of truth); these aliases keep Phase 1 call sites unchanged.

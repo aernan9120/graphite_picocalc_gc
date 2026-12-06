@@ -82,7 +82,16 @@ constexpr size_t kStripBytes =
     static_cast<size_t>(kScreenWidth) * kStripHeight * 2;  // RGB565 = 2 bytes/px
 
 // ---- Limits ----
-constexpr int kMaxYFunctions = 7;  // Y1..Y7
+// Y= function slots (graph::kFunctionSlots). 15 matches the TI-84 CE.
+// Each slot costs ~900 B of SRAM (its 256-char expression plus the graph
+// screen's 320-point plot cache): on the Pico 1, 15 slots took static
+// SRAM headroom from 10 KB to 2 KB, so it keeps the original 7 — and with
+// them the PCG6 save format byte-for-byte (graph_persist.cpp).
+#if defined(PICOCALC_PICO2) || defined(PICOCALC_HOST)
+constexpr int kMaxYFunctions = 15;
+#else
+constexpr int kMaxYFunctions = 7;
+#endif
 constexpr int kMaxScreenStack = 8;
 constexpr int kHistorySize = 50;  // expression history entries
 constexpr int kMaxExprLen = 256;  // characters per expression

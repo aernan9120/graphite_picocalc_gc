@@ -15,7 +15,8 @@ namespace apps {
 // what a field is (task 2.5 extraction; the Y= editor's behavior is the
 // reference).
 //
-// Keys: UP/DOWN select; ENTER/F1 edit (ENTER commits, ESC cancels);
+// Keys: UP/DOWN select (the list scrolls when it is taller than the
+// screen); ENTER/F1 edit (ENTER commits, ESC cancels);
 // F2 toggles enable; F3 clears; F4 pushes the graph screen; ESC pops.
 //
 // Same contract as the list editor: refresh_valid() from
@@ -66,6 +67,9 @@ protected:
     virtual const char* softkey_text() const { return "ENTER:EDIT SPC:SEL DEL:CLR F5:GRPH"; }
 
     void invalidate_row(int i);
+    // Rows that fit between the status bar and the softkey bar; longer
+    // lists (Y= has 15 slots) scroll to keep the selection in view.
+    int visible_rows() const;
     void begin_edit();
     // Re-run field_valid() over every field and cache the answers.
     // Whole-table rather than per-row: the sequence editor's commit and
@@ -80,6 +84,10 @@ protected:
 
 private:
     void commit_edit();
+    bool handle_key(const platform::KeyEvent& ev);
+    // Move top_ so selected_ is on screen; repaints everything if it moved.
+    void scroll_to_selected();
+    int row_y(int i) const;
 
     // Widest editor today is the parametric one at 2 * kParametricSlots
     // = 12; valid_mask_ is one bit per field.
@@ -89,6 +97,7 @@ private:
 
     int field_count_;
     int row_h_;
+    int top_ = 0;  // first visible field
     uint16_t valid_mask_ = 0;
 };
 

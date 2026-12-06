@@ -34,7 +34,7 @@ private:
     int x_list_ = 0;       // 0-5
     int y_list_ = 1;       // 0-5
     int freq_list_ = -1;   // -1 = OFF
-    int store_slot_ = -1;  // -1 = OFF, else Y1..Y7
+    int store_slot_ = -1;  // -1 = OFF, else Y1..Y15
     int row_ = 0;
     const char* msg_ = nullptr;  // Form-level error (static string)
 

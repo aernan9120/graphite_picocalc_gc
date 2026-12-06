@@ -353,7 +353,7 @@ void PythonInterpreter::begin_run() {
     interrupt_pending_ = false;
     last_poll_ms_ = platform::uptime_ms();
     // Resets D68's "has this run plotted yet" latch, so a script's graph is
-    // a function of the script and not of what the last one left in Y1-Y7.
+    // a function of the script and not of what the last one left in Y1-Y15.
     calc_api_begin_run();
     // A run starts with no stale ESC and no stale keystrokes — and with
     // capture OFF, so a script that raised on its last run cannot leave

@@ -12,7 +12,11 @@ class Storage;
 
 namespace graph {
 
-constexpr int kFunctionSlots = 7;    // Y1..Y7
+// Y= slots: 15 on the Pico 2 (and host), 7 on the Pico 1 — see
+// config::kMaxYFunctions. 7 was the only count through the PCG6 save
+// format; graph_persist.cpp migrates those files (GraphStateLayout<7>).
+constexpr int kFunctionSlots = config::kMaxYFunctions;
+constexpr int kFunctionSlotsV6 = 7;  // the PCG6 layout's count
 constexpr int kParametricSlots = 6;  // (X1T,Y1T)..(X6T,Y6T)
 constexpr int kPolarSlots = 6;       // r1..r6
 constexpr int kSeqSlots = 3;         // u, v, w (4D.6-8)
@@ -31,12 +35,13 @@ struct GraphWindow {
     double y_scl = 1.0;
 };
 
-struct YFunctions {
-    char expr[kFunctionSlots][config::kMaxExprLen] = {};
-    bool enabled[kFunctionSlots] = {};
+template <int N>
+struct YFunctionsT {
+    char expr[N][config::kMaxExprLen] = {};
+    bool enabled[N] = {};
 
     bool any_enabled() const {
-        for (int i = 0; i < kFunctionSlots; ++i) {
+        for (int i = 0; i < N; ++i) {
             if (enabled[i] && expr[i][0] != 0) {
                 return true;
             }
@@ -44,6 +49,8 @@ struct YFunctions {
         return false;
     }
 };
+
+using YFunctions = YFunctionsT<kFunctionSlots>;
 
 struct ParametricFunctions {
     char x_expr[kParametricSlots][config::kMaxExprLen] = {};
@@ -93,10 +100,15 @@ struct StatPlotConfig {
 // All graphing state across modes (spec §9). Nested rather than flat so
 // Phase 1 screens keep working against GraphWindow/YFunctions references;
 // content matches the spec's field list.
-struct GraphState {
+//
+// The layout is a template on the Y= slot count only so the previous
+// (7-slot, PCG6) save format still exists as a type to migrate from;
+// everything uses GraphState, the kFunctionSlots instance.
+template <int NY>
+struct GraphStateLayout {
     Mode mode = Mode::kFunction;
 
-    YFunctions y;  // function mode (Phase 1)
+    YFunctionsT<NY> y;  // function mode (Phase 1)
     ParametricFunctions param;
     PolarFunctions polar;
     SeqFunctions seq;
@@ -127,7 +139,7 @@ struct GraphState {
     // Reserved for Batch 4 (4D.9-11): per-Y-slot inequality shading
     // (0 none, 1 above, 2 below) + spare bytes, carried in the PCG6
     // bump so Batch 4 doesn't force a second one-time reset (D38).
-    uint8_t shade_mode[kFunctionSlots] = {};
+    uint8_t shade_mode[NY] = {};
     uint8_t reserved_4d[8] = {};
 
     TableConfig table;
@@ -150,7 +162,9 @@ struct GraphState {
 
     // Stat plots (3D, persisted since PCG4).
     StatPlotConfig stat_plots[kStatPlotSlots];
+};
 
+struct GraphState : GraphStateLayout<kFunctionSlots> {
     // Unified persistence (task 2.23): magic-tagged binary image at
     // /picocalc/graphstate.dat, superseding Phase 1's yfuncs.txt and
     // window.dat. A layout change bumps the magic; stale images load

@@ -55,12 +55,43 @@ void SlotEditorScreen::on_activate() {
     // Fields can change while this screen is off the stack; activate()
     // runs on every push/pop/replace that surfaces it.
     refresh_valid();
+    scroll_to_selected();
+}
+
+// Softkey bar height; rows end above it.
+constexpr int kSoftkeyH = 20;
+
+int SlotEditorScreen::visible_rows() const {
+    // +2: a row's selection band starts 2 px above its text.
+    const int rows = (platform::kScreenH - kSoftkeyH - kTopY + 2) / row_h_;
+    return rows < field_count_ ? rows : field_count_;
+}
+
+int SlotEditorScreen::row_y(int i) const {
+    return kTopY + (i - top_) * row_h_;
 }
 
 // Row i's band for partial redraw, including the selection fill that
-// starts 2 px above the row text.
+// starts 2 px above the row text. Off-screen rows have nothing to redraw.
 void SlotEditorScreen::invalidate_row(int i) {
-    invalidate(kTopY + i * row_h_ - 2, kTopY + (i + 1) * row_h_ - 2);
+    if (i < top_ || i >= top_ + visible_rows()) {
+        return;
+    }
+    invalidate(row_y(i) - 2, row_y(i) + row_h_ - 2);
+}
+
+void SlotEditorScreen::scroll_to_selected() {
+    const int vis = visible_rows();
+    int top = top_;
+    if (selected_ < top) {
+        top = selected_;
+    } else if (selected_ >= top + vis) {
+        top = selected_ - vis + 1;
+    }
+    if (top != top_) {
+        top_ = top;
+        invalidate_all();  // every visible row moved
+    }
 }
 
 void SlotEditorScreen::begin_edit() {
@@ -75,6 +106,14 @@ void SlotEditorScreen::commit_edit() {
 }
 
 bool SlotEditorScreen::on_key(const platform::KeyEvent& ev) {
+    const bool handled = handle_key(ev);
+    // Selection can move from the base keys or from a subclass hook
+    // (parametric's after_commit focuses the paired row).
+    scroll_to_selected();
+    return handled;
+}
+
+bool SlotEditorScreen::handle_key(const platform::KeyEvent& ev) {
     using platform::Key;
     if (!ev.pressed) {
         return false;
@@ -173,8 +212,9 @@ void SlotEditorScreen::render(gfx::Framebuffer& fb) {
     // on exactly the screens a user might be sitting on.
     ui::draw_status_bar(fb, title());
 
-    for (int i = 0; i < field_count_; ++i) {
-        const int y = kTopY + i * row_h_;
+    const int vis = visible_rows();
+    for (int i = top_; i < top_ + vis && i < field_count_; ++i) {
+        const int y = row_y(i);
         const bool sel = (i == selected_);
         if (sel) {
             fb.fill_rect(0, y - 2, platform::kScreenW, row_h_, platform::Color::from_rgb(0, 0, 60));
@@ -222,9 +262,21 @@ void SlotEditorScreen::render(gfx::Framebuffer& fb) {
         }
     }
 
+    // Scroll position: a thin bar on the right edge, only when the list
+    // is taller than the screen.
+    if (field_count_ > vis) {
+        const int track_top = kTopY - 2;
+        const int track_h = vis * row_h_;
+        const int thumb_h = track_h * vis / field_count_;
+        const int thumb_y = track_top + track_h * top_ / field_count_;
+        const auto track = platform::Color::from_rgb(40, 40, 40);
+        fb.fill_rect(platform::kScreenW - 2, track_top, 2, track_h, track);
+        fb.fill_rect(platform::kScreenW - 2, thumb_y, 2, thumb_h, kGrayLine);
+    }
+
     // Softkey bar
-    const int sk = platform::kScreenH - 20;
-    fb.fill_rect(0, sk, platform::kScreenW, 20, platform::Color::from_rgb(30, 30, 30));
+    const int sk = platform::kScreenH - kSoftkeyH;
+    fb.fill_rect(0, sk, platform::kScreenW, kSoftkeyH, platform::Color::from_rgb(30, 30, 30));
     font.draw_string(fb, 2, sk + 4, softkey_text(), kGrayLine);
 }
 

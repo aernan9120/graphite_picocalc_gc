@@ -531,16 +531,17 @@ void test_plot_d68_semantics() {
     calc_api_set_persist_hook(nullptr);
 }
 
-void test_plot_eighth_fails() {
+void test_plot_overflow_fails() {
     calc_api_begin_run();
-    for (int i = 1; i <= 7; ++i) {
-        check(plot("x") == i, "seven plots fill Y1-Y7");
+    for (int i = 1; i <= graph::kFunctionSlots; ++i) {
+        check(plot("x") == i, "plots fill every slot in turn");
     }
     int slot = 0;
     const char* err = nullptr;
-    check(calc_api_plot("x", &slot, &err) == kCalcFailed, "the eighth fails");
+    check(calc_api_plot("x", &slot, &err) == kCalcFailed, "one more than the slots fails");
     check(err != nullptr, "and says why");
-    check(graph::state().y.expr[6][0] != 0, "leaving the seven in place");
+    check(graph::state().y.expr[graph::kFunctionSlots - 1][0] != 0,
+          "leaving them all in place");
 }
 
 void test_plot_rejects_junk() {
@@ -1315,7 +1316,7 @@ int main() {
     test_matrix_eigen_is_stack_guarded();
 
     test_plot_d68_semantics();
-    test_plot_eighth_fails();
+    test_plot_overflow_fails();
     test_plot_rejects_junk();
     test_plot_forces_function_mode();
     test_window();

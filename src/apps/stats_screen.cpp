@@ -123,9 +123,12 @@ void StatsScreen::adjust(RowKind kind, int dir) {
             freq_list_ = (freq_list_ + 1 + dir + states) % states - 1;
             break;
         }
-        case kRowStore:  // OFF, y1..y7 (8 states, OFF = -1)
-            store_slot_ = (store_slot_ + 1 + dir + 8) % 8 - 1;
+        case kRowStore: {  // OFF, y1..y15 (16 states, OFF = -1)
+            // -1 (none) then Y1..Yn, wrapping: n + 1 positions.
+            constexpr int kPositions = graph::kFunctionSlots + 1;
+            store_slot_ = (store_slot_ + 1 + dir + kPositions) % kPositions - 1;
             break;
+        }
         default:
             break;
     }

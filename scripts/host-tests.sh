@@ -192,6 +192,17 @@ echo "== Compiling + linking test_file_list =="
     src/apps/file_list.cpp \
     -o "$OUT/test_file_list"
 
+# Graph state persistence, against the host's POSIX storage: the
+# PCG6 -> PCG7 (7 -> 15 Y= slots) migration and the PCG7 round trip.
+echo "== Compiling + linking test_graph_persist =="
+# PICOCALC_HOST: the 15-slot (PCG7) layout, which is what migrates; the
+# rest of this script builds the Pico 1 default (7 slots, PCG6 as is).
+"$CXX" -std=c++17 -O1 -Wall -Wextra -DPICOCALC_HOST=1 \
+    -Isrc \
+    tests/host/test_graph_persist.cpp \
+    src/graph/graph_persist.cpp host/storage_posix.cpp src/platform/io_scratch.cpp \
+    -o "$OUT/test_graph_persist"
+
 # The editor's multi-line buffer, split out from TextEditorWidget so it
 # needs no framebuffer.
 echo "== Compiling + linking test_text_buffer =="
@@ -319,6 +330,9 @@ echo "== Running test_apps =="
 
 echo "== Running test_file_list =="
 "$OUT/test_file_list"
+
+echo "== Running test_graph_persist =="
+"$OUT/test_graph_persist"
 
 echo "== Running test_text_buffer =="
 "$OUT/test_text_buffer"

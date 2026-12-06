@@ -13,7 +13,10 @@ namespace apps {
 //
 // Lives apart from TableScreen so it stays free of gfx/platform
 // dependencies and host-testable (spec §7.3 puts it in apps/).
-constexpr int kMaxTableColumns = 2 * graph::kParametricSlots;  // parametric worst case
+// Widest mode: parametric's X/Y pairs or function mode's Y slots.
+constexpr int kMaxTableColumns = 2 * graph::kParametricSlots > graph::kFunctionSlots
+                                     ? 2 * graph::kParametricSlots
+                                     : graph::kFunctionSlots;
 
 int table_column_count(const graph::GraphState& state);
 void table_column_label(const graph::GraphState& state, int col, char* buf, size_t buf_len);

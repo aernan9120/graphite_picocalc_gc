@@ -4,7 +4,7 @@
 
 namespace apps {
 
-// Y= function editor (task 4.1): list of Y1..Y7, each a function string
+// Y= function editor (task 4.1): list of Y1..Y15, each a function string
 // with an enable checkbox. Navigate with UP/DOWN; ENTER/F1 edits inline;
 // F2 toggles enable; F3 clears; F4 jumps to the graph. 'S' cycles the
 // slot's inequality shade style (none/above/below, 4D.11) — marker
