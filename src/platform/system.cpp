@@ -4,6 +4,9 @@
 #include <cstdio>
 
 #include "hardware/adc.h"
+#if PICO_RP2350
+#include "hardware/structs/sysinfo.h"
+#endif
 #include "hardware/i2c.h"
 #include "pico/time.h"
 
@@ -159,12 +162,34 @@ uint32_t uptime_ms() {
     return static_cast<uint32_t>(time_us_64() / 1000);
 }
 
+namespace {
+
+// ADC input wired to the internal temperature sensor. It is the last ADC
+// input, so it depends on the package: 4 on the RP2040 and RP2350A
+// (QFN-60, ADC0-3 on GPIO26-29), 8 on the RP2350B (QFN-80, ADC0-7 on
+// GPIO40-47). The SDK's ADC_TEMPERATURE_CHANNEL_NUM is fixed at compile
+// time from PICO_RP2350A, and the pico2 board config sets that, so a
+// pico2 build would read GPIO44 instead of the sensor on an RP2350B
+// board (e.g. Waveshare RP2350B-Plus-W). Ask the silicon instead, so one
+// binary is right on both packages.
+unsigned temp_sensor_adc_input() {
+#if PICO_RP2350
+    // SYSINFO.PACKAGE_SEL bit 0: 1 = QFN-60 (RP2350A), 0 = QFN-80 (RP2350B).
+    return (sysinfo_hw->package_sel & 1U) != 0U ? 4U : 8U;
+#else
+    return 4U;
+#endif
+}
+
+}  // namespace
+
 float die_temp_c() {
-    // ADC input 4 is the internal temperature sensor on both the RP2040
-    // and RP2350; it has no external pin, so this never conflicts with
-    // GPIO. Lazily bring the ADC up (nothing else uses it).
+    // The temperature sensor has no external pin, so this never
+    // conflicts with GPIO. Lazily bring the ADC up (nothing else uses it).
     static bool inited = false;
+    static unsigned input = 4;
     if (!inited) {
+        input = temp_sensor_adc_input();
         adc_init();
         adc_set_temp_sensor_enabled(true);
         inited = true;
@@ -179,7 +204,10 @@ float die_temp_c() {
     static uint32_t last_ms = 0;
     const auto now = static_cast<uint32_t>(time_us_64() / 1000);
     if (std::isnan(cached) || now - last_ms >= 500) {
-        adc_select_input(4);
+        // Written directly rather than via adc_select_input(): that
+        // helper's range check uses the compile-time channel count (5
+        // when built for RP2350A), which would reject input 8.
+        hw_write_masked(&adc_hw->cs, input << ADC_CS_AINSEL_LSB, ADC_CS_AINSEL_BITS);
         // 12-bit result over the 3.3 V reference.
         const uint16_t raw = adc_read();
         const float voltage = static_cast<float>(raw) * (3.3F / 4096.0F);

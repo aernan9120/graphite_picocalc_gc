@@ -29,7 +29,8 @@ uint64_t uptime_us();
 uint32_t uptime_ms();
 
 // On-chip die temperature in degrees Celsius, from the RP2040/RP2350
-// internal temperature sensor (ADC input 4 — no external pin). This is
+// internal temperature sensor (ADC input 4, or 8 on an RP2350B — chosen
+// at runtime from the chip package; no external pin). This is
 // junction temperature, so it reads above ambient (self-heating, more so
 // with the Pico 1 overclock + core-1 display service). Lazily initialises
 // the ADC on first call. Returns NaN if the reading is unavailable.
