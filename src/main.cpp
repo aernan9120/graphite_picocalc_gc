@@ -242,14 +242,9 @@ public:
 
         fb.clear(kBlack);
         int y = 8;
-        font.draw_string(fb, 8, y, "Graphite GC", kGreen, kBlack);
-        // Phase + build id, right-aligned on the title line (git short
-        // hash, "-dev" when the tree is dirty).
-        char line[48];
-        std::snprintf(line, sizeof(line), "Phase %s [%s]", PICOCALC_PHASE, PICOCALC_BUILD_ID);
-        font.draw_string(fb, platform::kScreenW - 8 - font.text_width(line), y, line, kGrayLine,
-                         kBlack);
+        font.draw_string(fb, 8, y, "Graphite GC [aernan fork]", kGreen, kBlack);
         y += lh * 2;
+        char line[48];
 
 #if PICOCALC_PICO2
         font.draw_string(fb, 8, y, "Board: Pico 2 (RP2350)", kWhite, kBlack);

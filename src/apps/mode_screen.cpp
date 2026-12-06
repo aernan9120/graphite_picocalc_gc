@@ -194,11 +194,10 @@ void ModeScreen::render(gfx::Framebuffer& fb) {
                          kGreen);
     }
 
+    // No softkey bar: this screen binds no F-keys, and six blank boxes
+    // there also covered this hint.
     font.draw_string(fb, 12, kTopY + kNumRows * kRowH + 8, "LEFT/RIGHT change   ESC back",
                      kGrayLine);
-
-    const char* const keys[6] = {"", "", "", "", "", ""};
-    ui::draw_softkeys(fb, keys);
 }
 
 ModeScreen& mode_screen() {
