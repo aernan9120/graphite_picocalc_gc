@@ -22,7 +22,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        board: [pico, pico2]
+        # Pico 2 only: this fork does not build the Pico 1 (RP2040).
+        board: [pico2]
 
     steps:
       - name: Check out repo
@@ -247,5 +248,4 @@ jobs:
             --repo "${{ github.repository }}" \
             --title "${{ github.ref_name }}" \
             --generate-notes \
-            dist/picocalc_graphcalc-pico.uf2 \
             dist/picocalc_graphcalc-pico2.uf2

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build both Pico 1 and Pico 2 targets.
+# Build the Pico 2 target. (This fork does not build the Pico 1 / RP2040.)
 #
 # Usage: ./scripts/build-all.sh [--clean]
 
@@ -15,7 +15,7 @@ for arg in "$@"; do
       cat <<EOF
 Usage: $0 [--clean]
 
-Build both Pico 1 H (RP2040) and Pico 2 H (RP2350) targets.
+Build the Pico 2 H (RP2350) target. This fork does not build the Pico 1 (RP2040).
 
 Options:
   --clean    Remove build/ directory before configuring.
@@ -56,10 +56,8 @@ build_target() {
     echo "WARNING: expected .uf2 not found in $dir/"
 }
 
-build_target pico
 build_target pico2
 
 echo
 echo "All builds succeeded."
-echo "  Pico 1: build/pico/picocalc_graphcalc.uf2"
 echo "  Pico 2: build/pico2/picocalc_graphcalc.uf2"
