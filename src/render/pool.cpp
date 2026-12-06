@@ -8,11 +8,13 @@ namespace {
 alignas(std::max_align_t) uint8_t g_pool[kLayoutPoolSize];
 std::size_t g_offset = 0;                 // node end, grows up
 std::size_t g_scratch = kLayoutPoolSize;  // scratch end, grows down
+bool g_exhausted = false;                 // an allocation failed since reset
 }  // namespace
 
 void pool_reset() {
     g_offset = 0;
     g_scratch = kLayoutPoolSize;
+    g_exhausted = false;
 }
 
 void* pool_alloc(std::size_t bytes, std::size_t align) {
@@ -20,6 +22,7 @@ void* pool_alloc(std::size_t bytes, std::size_t align) {
     // Bounded by the scratch end, not the buffer end — the two ends share
     // one array and must not cross.
     if (aligned + bytes > g_scratch) {
+        g_exhausted = true;
         return nullptr;  // Out of pool; caller falls back to plain text
     }
     g_offset = aligned + bytes;
@@ -32,10 +35,12 @@ std::size_t pool_scratch_mark() {
 
 void* pool_scratch_alloc(std::size_t bytes, std::size_t align) {
     if (g_scratch < bytes) {
+        g_exhausted = true;
         return nullptr;
     }
     const std::size_t at = (g_scratch - bytes) & ~(align - 1);
     if (at < g_offset) {
+        g_exhausted = true;
         return nullptr;  // Would collide with the nodes
     }
     g_scratch = at;
@@ -44,6 +49,10 @@ void* pool_scratch_alloc(std::size_t bytes, std::size_t align) {
 
 void pool_scratch_release(std::size_t mark) {
     g_scratch = mark;
+}
+
+bool pool_exhausted() {
+    return g_exhausted;
 }
 
 std::size_t pool_used() {

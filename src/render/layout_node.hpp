@@ -20,10 +20,13 @@ enum class NodeType : uint8_t {
 };
 
 // Single fixed-size node (pool-friendly). Fields are interpreted by
-// type; a union keeps the footprint reasonable (~140 bytes).
+// type. An HBox's child list is a separate pool allocation of exactly its
+// length: inline, a 32-slot array made every node ~140 B on the board
+// (264 B on a 64-bit host), so the 8 KB pool held ~58 nodes and a
+// polynomial like x^5-8x^4+28x^3-56x^2+64x-32 ran it dry (HW 2026-12-06).
 struct LayoutNode {
     static constexpr int kMaxText = 28;
-    static constexpr int kMaxChildren = 32;
+    static constexpr int kMaxChildren = 32;  // children per HBox
 
     NodeType type;
     int width = 0;
@@ -35,7 +38,7 @@ struct LayoutNode {
             char text[kMaxText];
         } t;
         struct {
-            LayoutNode* items[kMaxChildren];
+            LayoutNode** items;  // `count` entries, pool-allocated
             int count;
         } h;
         struct {

@@ -14,6 +14,9 @@ constexpr std::size_t kLayoutPoolSize = 8192;
 void pool_reset();
 void* pool_alloc(std::size_t bytes, std::size_t align);
 std::size_t pool_used();
+// True once any node or scratch allocation has failed since pool_reset():
+// some part of the tree was dropped, so it no longer matches its text.
+bool pool_exhausted();
 
 // ---- Scratch end (D47) ----
 //

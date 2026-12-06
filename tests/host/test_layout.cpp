@@ -127,11 +127,15 @@ int main() {
         expect(n != nullptr && n->type == NodeType::kText &&
                    n->t.text[0] == gfx::kGlyphImagI && n->t.text[1] == 0,
                "'i' is the imaginary-unit glyph");
-        // "3+2i" uses implicit multiply, so it renders via the plain-text
-        // fallback — but preprocessing still swaps the trailing 'i'.
+        // "3+2i" is an implicit product (2 times i), which the layout
+        // typesets since 2026-12-06; its last leaf is still the glyph.
         auto* h = build("3+2i");
-        expect(h != nullptr && h->type == NodeType::kText &&
-                   h->t.text[std::strlen(h->t.text) - 1] == gfx::kGlyphImagI,
+        const render::LayoutNode* last = h;
+        while (last != nullptr && last->type == NodeType::kHBox && last->h.count > 0) {
+            last = last->h.items[last->h.count - 1];
+        }
+        expect(last != nullptr && last->type == NodeType::kText &&
+                   last->t.text[std::strlen(last->t.text) - 1] == gfx::kGlyphImagI,
                "'3+2i' ends in the imaginary glyph");
         auto* t = build("theta");
         expect(t != nullptr && t->type == NodeType::kText &&
@@ -251,13 +255,13 @@ int main() {
         auto* n = build("2.5e-3");
         expect(n != nullptr && n->type == NodeType::kText, "'2.5e-3' is Text");
     }
-    // "2e" is 2 * Euler's e, not a truncated literal — but the grammar
-    // has no implicit multiplication, so it falls back to plain text.
+    // "2e" is 2 * Euler's e, not a truncated literal: an implicit product,
+    // typeset as the two side by side (no '*' drawn).
     {
         auto* n = build("2e");
-        expect(n != nullptr && n->type == NodeType::kText &&
-                   std::strcmp(n->t.text, "2e") == 0,
-               "'2e' falls back to whole-string text");
+        expect(n != nullptr && n->type == NodeType::kHBox && n->h.count == 2 &&
+                   n->width == 2 * kM.char_w,
+               "'2e' is 2 beside e");
     }
 
     // Store "2->A": the "->" collapses to the store-arrow glyph in
@@ -358,6 +362,47 @@ int main() {
         deep[w++] = '2';
         deep[w] = 0;
         expect(build(deep) != nullptr, "deep '^' tower returns a tree");
+    }
+
+    // Pool exhaustion mid-parse (HW 2026-12-06): this input ran the node
+    // pool dry, is_call() then dereferenced the null node (a segfault on
+    // the host, ROM garbage on the board), and the plain-text fallback was
+    // a single node that kept only the first 27 characters.
+    // Since nodes stopped carrying an inline child array (2026-12-06) that
+    // input fits; it must typeset, as must its implicit-multiply spelling.
+    {
+        const char* poly = "solve((x^5)-8*(x^4)+28*(x^3)-56*(x^2)+64*x-32)";
+        const render::LayoutNode* n = build(poly);
+        expect(n != nullptr && n->width < static_cast<int>(std::strlen(poly)) * kM.char_w,
+               "the user's polynomial typesets (narrower than its text)");
+        const char* tight = "solve(x^5-8x^4+28x^3-56x^2+64x-32)";
+        n = build(tight);
+        expect(n != nullptr && n->width < static_cast<int>(std::strlen(tight)) * kM.char_w,
+               "and so does its implicit-multiply spelling");
+    }
+    // A row past kMaxChildren items, and an input past the pool, both fall
+    // back to the full string as text rather than a tree missing its tail.
+    {
+        char sum[256];
+        std::size_t w = 0;
+        for (int k = 0; k < 40; ++k) {
+            w += static_cast<std::size_t>(std::snprintf(sum + w, sizeof(sum) - w, "x^2+"));
+        }
+        sum[w++] = '1';
+        sum[w] = 0;
+        const render::LayoutNode* n = build(sum);
+        expect(n != nullptr && n->width == static_cast<int>(std::strlen(sum)) * kM.char_w,
+               "a 40-term sum falls back to every character");
+        char deep[256];
+        w = 0;
+        for (int k = 0; k < 30; ++k) {
+            w += static_cast<std::size_t>(std::snprintf(deep + w, sizeof(deep) - w, "(x^2/3)*"));
+        }
+        deep[w++] = '1';
+        deep[w] = 0;
+        n = build(deep);
+        expect(n != nullptr && n->width == static_cast<int>(std::strlen(deep)) * kM.char_w,
+               "an input past the pool falls back to every character");
     }
 
     // Robustness: empty string

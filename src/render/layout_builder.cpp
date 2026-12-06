@@ -80,6 +80,9 @@ LayoutNode* make_text(const char* s, int len, const Metrics& m) {
 // A function call parses to HBox[name, paren-args]. Recognize that shape
 // structurally — the name check keeps unary-minus HBoxes ("-(x)") out.
 bool is_call(const LayoutNode* n) {
+    if (n == nullptr) {
+        return false;  // the pool ran dry building it
+    }
     // name(args): a Text name followed by a Paren. The name is normally
     // alphabetic, but sqrt renders as the single radical glyph.
     if (n->type != NodeType::kHBox || n->h.count != 2 || n->h.items[0]->type != NodeType::kText) {
@@ -149,6 +152,11 @@ LayoutNode* make_super(LayoutNode* base, LayoutNode* exp) {
     if (base == nullptr || exp == nullptr) {
         return base != nullptr ? base : exp;
     }
+    // A raised exponent is already grouped, so its parens go: x^(3+1)
+    // draws as x with 3+1 raised, the way MathPrint entry shows it.
+    if (exp->type == NodeType::kParen && exp->paren.child != nullptr) {
+        exp = exp->paren.child;
+    }
     auto* n = pool_new<LayoutNode>();
     if (n == nullptr) {
         return base;
@@ -202,11 +210,18 @@ LayoutNode* make_hbox(LayoutNode** items, int count) {
     if (count == 1) {
         return items[0];
     }
+    if (count > LayoutNode::kMaxChildren) {
+        count = LayoutNode::kMaxChildren;
+    }
     auto* n = pool_new<LayoutNode>();
-    if (n == nullptr) {
+    auto** kids = static_cast<LayoutNode**>(
+        pool_alloc(sizeof(LayoutNode*) * static_cast<std::size_t>(count > 0 ? count : 1),
+                   alignof(LayoutNode*)));
+    if (n == nullptr || kids == nullptr) {
         return count > 0 ? items[0] : nullptr;
     }
     n->type = NodeType::kHBox;
+    n->h.items = kids;
     n->h.count = 0;
     int ascent = 0;
     int descent = 0;
@@ -225,6 +240,25 @@ LayoutNode* make_hbox(LayoutNode** items, int count) {
     n->height = ascent + descent;
     n->baseline = ascent;
     return n;
+}
+
+// The whole string as plain text. One Text node holds kMaxText-1 chars,
+// so a longer string is a row of them: the fallback used to be a single
+// node, which cut every long expression or answer to its first 27 chars
+// (HW 2026-12-06). Expects a freshly reset pool.
+LayoutNode* make_plain(const char* s, const Metrics& m) {
+    constexpr int kChunk = LayoutNode::kMaxText - 1;
+    LayoutNode* items[LayoutNode::kMaxChildren];
+    int count = 0;
+    for (int len = static_cast<int>(std::strlen(s)); len > 0 && count < LayoutNode::kMaxChildren;
+         s += kChunk, len -= kChunk) {
+        LayoutNode* t = make_text(s, std::min(len, kChunk), m);
+        if (t == nullptr) {
+            break;
+        }
+        items[count++] = t;
+    }
+    return count == 0 ? make_text("", 0, m) : make_hbox(items, count);
 }
 
 // ---- Recursive-descent parser ----
@@ -267,6 +301,9 @@ struct Parser {
     // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members) short-lived parser
     const Metrics& m;
     int depth = 0;
+    // A row outgrew its staging (more than kMaxChildren items): the tree
+    // silently lacks the rest, so build_layout falls back to plain text.
+    bool truncated = false;
 
     // Both recursion cycles pass through parse_power, so one guard there
     // covers both: paren/function nesting (parse_atom -> parse_expr -> ... ->
@@ -357,7 +394,8 @@ struct Parser {
                 // argument is a single atom, and never when a '^' follows —
                 // there is no vinculum, so the parens are the only grouping
                 // and "√x^2" must not read as sqrt(x^2).
-                const bool bare = is_sqrt && args->type == NodeType::kText && *p != '^';
+                const bool bare =
+                    is_sqrt && args != nullptr && args->type == NodeType::kText && *p != '^';
                 LayoutNode* group = bare ? args : make_paren(args, m);
                 LayoutNode* pair[2] = {name, group};
                 return make_hbox(pair, 2);
@@ -411,10 +449,19 @@ struct Parser {
 
     // power (('*'|'/') power)* — '/' builds a fraction when both sides
     // are "simple", else inline (D2).
+    // Does `c` begin an operand? Then, straight after one, it is an
+    // implicit product (`8x`, `2(x+1)`, `x2`, `2pi`), which the evaluators
+    // accept, so the layout must too: stopping there sent every such entry
+    // to the plain-text fallback (HW 2026-12-06).
+    static bool starts_operand(char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '(' || c == '.' ||
+               c == gfx::kGlyphPi || c == gfx::kGlyphTheta || c == gfx::kGlyphImagI;
+    }
+
     LayoutNode* parse_term() {
         LayoutNode* cur = parse_unary();
         skip_spaces();
-        if (*p != '*' && *p != '/') {
+        if (*p != '*' && *p != '/' && !starts_operand(*p)) {
             return cur;  // Single factor — no staging needed at all.
         }
         // Staging is acquired lazily and only here. A deeply nested
@@ -427,12 +474,18 @@ struct Parser {
         int count = 0;
         while (true) {
             skip_spaces();
-            const char op = *p;
+            const bool juxtaposed = starts_operand(*p);
+            const char op = juxtaposed ? '*' : *p;
             if (op != '*' && op != '/') {
                 break;
             }
-            ++p;
-            LayoutNode* rhs = parse_unary();
+            LayoutNode* rhs = nullptr;
+            if (juxtaposed) {
+                rhs = parse_power();  // no sign: `2-x` is a difference
+            } else {
+                ++p;
+                rhs = parse_unary();
+            }
             if (op == '/' && is_simple(cur) && is_simple(rhs) && count == 0) {
                 cur = make_fraction(cur, rhs, m);
             } else {
@@ -442,12 +495,19 @@ struct Parser {
                 // Implicit multiplication before a radical or a symbol glyph
                 // (Stage 4): "2*sqrt(2)" renders "2√2" and "2*pi" renders
                 // "2π", the way they are written by hand.
-                const bool implicit = op == '*' && (is_radical(rhs) || is_symbol_glyph(rhs));
-                if (!implicit && count < cap) {
-                    items[count++] = make_text(op == '*' ? "*" : "/", 1, m);
+                const bool implicit =
+                    juxtaposed || (op == '*' && (is_radical(rhs) || is_symbol_glyph(rhs)));
+                if (!implicit) {
+                    if (count < cap) {
+                        items[count++] = make_text(op == '*' ? "*" : "/", 1, m);
+                    } else {
+                        truncated = true;
+                    }
                 }
                 if (count < cap) {
                     items[count++] = rhs;
+                } else {
+                    truncated = true;
                 }
             }
         }
@@ -481,10 +541,14 @@ struct Parser {
             ++p;
             if (count < cap) {
                 items[count++] = make_text(op == '+' ? "+" : "-", 1, m);
+            } else {
+                truncated = true;
             }
             LayoutNode* rhs = parse_term();
             if (count < cap) {
                 items[count++] = rhs;
+            } else {
+                truncated = true;
             }
         }
         return make_hbox(items, count);
@@ -505,13 +569,15 @@ LayoutNode* build_layout(const char* expr, const Metrics& m) {
     Parser parser{pre, m};
     LayoutNode* root = parser.parse_expr();
     parser.skip_spaces();
-    if (root == nullptr || *parser.p != 0) {
+    if (root == nullptr || *parser.p != 0 || pool_exhausted() || parser.truncated) {
         // Pool exhaustion, or the grammar stopped before the end of the
         // input (e.g. store "2->A", multi-arg calls): render the whole
         // string as plain text rather than a silently-truncated tree
-        // (HW-found 2026-07-11: "1e10" displayed as just "1").
+        // (HW-found 2026-07-11: "1e10" displayed as just "1"). Exhaustion
+        // anywhere counts, not only at the root: a node or staging slot
+        // that failed mid-parse is silently missing from the tree.
         pool_reset();
-        root = make_text(pre, static_cast<int>(std::strlen(pre)), m);
+        root = make_plain(pre, m);
     }
     return root;
 }
