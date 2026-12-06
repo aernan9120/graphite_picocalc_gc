@@ -554,6 +554,22 @@ void reset_controller(void) {
     sleep_us(200000);
 }
 
+// Fill the controller's whole GRAM (320 columns x 480 rows, 18-bit
+// colour = 3 bytes per pixel, as set by the 0x3A=0x66 pixel format) with
+// black, in small chunks from a static zero buffer.
+static void clear_gram(void) {
+    spi_write_cd(ILI9341_COLADDRSET, 4, 0x00, 0x00, 0x01, 0x3F);   // 0..319
+    spi_write_cd(ILI9341_PAGEADDRSET, 4, 0x00, 0x00, 0x01, 0xDF);  // 0..479
+    spi_write_command(ILI9341_MEMORYWRITE);
+    static const uint8_t zeros[240] = {0};  // 80 pixels
+    gpio_put(Pico_LCD_DC, 1);
+    gpio_put(Pico_LCD_CS, 0);
+    for (int i = 0; i < (320 * 480 * 3) / (int) sizeof(zeros); i++) {
+        spi_write_blocking(Pico_LCD_SPI_MOD, zeros, sizeof(zeros));
+    }
+    gpio_put(Pico_LCD_CS, 1);
+}
+
 void pico_lcd_init() {
 #ifdef ILI9488
     reset_controller();
@@ -642,6 +658,13 @@ void pico_lcd_init() {
 
     spi_write_command(TFT_SLPOUT); //Exit Sleep
     sleep_ms(120);
+
+    // Zero the panel's GRAM before turning the display on. GRAM holds
+    // random power-up contents, and the backlight is already lit by the
+    // STM32 at power-on, so DISPON straight away flashes noise until the
+    // first frame is pushed. Cover the controller's full 320x480 GRAM so
+    // the clear does not depend on the MADCTL orientation set below.
+    clear_gram();
 
     spi_write_command(TFT_DISPON); //Display on
     sleep_ms(120);
