@@ -123,6 +123,23 @@ bool eval_field(const char* text, calc_t* out);
 // fit in out_len or a bare `!` has no preceding operand.
 bool preprocess_factorial(const char* in, char* out, size_t out_len);
 
+// Implicit multiplication, TI-84 style: `16x` -> `16*x`, `3x^2` ->
+// `3*x^2`, `2(3+1)` -> `2*(3+1)`, `(x+1)(x-1)`, `2pi`, `xy` -> `x*y`,
+// `2sin(x)` -> `2*sin(x)`. A text pass ahead of each parser, so the home
+// screen's compiler and the graphing engine read input the same way.
+//
+// A run of letters is split greedily into the longest names `classify`
+// knows (`pix` -> `pi*x`, `xsin(` -> `x*sin(`), so a multi-letter name
+// is never broken up -- and only when every piece is known and the run is
+// two characters or holds a multi-letter name, so a mistyped name
+// (`nope`) stays an error rather than becoming n*o*p*e. A name that indexes with '(' (a list, Ans) is left
+// alone before '(' — `l1(2)` stays an element read. Quoted strings and
+// whatever follows a '>' (the `->name` store target, `>frac`) are copied
+// verbatim. False if the result does not fit `out_len`.
+enum class NameKind : unsigned char { kUnknown, kValue, kIndexable, kFunction };
+using NameClassifier = NameKind (*)(const char* name, size_t len);
+bool insert_implicit_mul(const char* in, char* out, size_t out_len, NameClassifier classify);
+
 // True when the expression references a variable slot that currently
 // holds a complex value (imag != 0): standalone a-z tokens, `ans`,
 // `theta`. Real-only consumers use this to error rather than silently

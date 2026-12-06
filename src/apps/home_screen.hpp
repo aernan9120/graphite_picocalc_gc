@@ -91,7 +91,7 @@ private:
     char result_full_[128] = {};
     int result_scroll_ = 0;  // Char offset of the visible window's left edge
 
-    ui::InputLine input_;
+    ui::InputLine input_{true};  // math entry: MathPrint exponent boxes
 
     void invalidate_input();
     void invalidate_history();

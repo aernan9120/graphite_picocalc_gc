@@ -954,6 +954,57 @@ struct Compiler {
     }
 };
 
+// What insert_implicit_mul needs to know to split a run of letters: every
+// name identifier() and function_call() above resolve, by kind.
+NameKind classify_name(const char* name, size_t len) {
+    if (len == 1 && name[0] >= 'a' && name[0] <= 'z') {
+        return NameKind::kValue;  // a-z, plus e and i
+    }
+    auto is = [&](const char* w) {
+        return std::strlen(w) == len && std::strncmp(w, name, len) == 0;
+    };
+    if (len == 2 && name[0] == 'l' && name[1] >= '1' && name[1] <= '6') {
+        return NameKind::kIndexable;
+    }
+    if (is("ans") || is("matans")) {
+        return NameKind::kIndexable;
+    }
+    if (is("theta") || is("pi")) {
+        return NameKind::kValue;
+    }
+    if (list_fn_index(name, len) >= 0 || mat_fn_index(name, len) >= 0 ||
+        builtin_index(name, len) >= 0) {
+        return NameKind::kFunction;
+    }
+    int n = 0;
+    const FnDescriptor* cat = catalog(&n);
+    for (int k = 0; k < n; ++k) {
+        if (is(cat[k].name)) {
+            return NameKind::kFunction;
+        }
+    }
+    const ConstDescriptor* cs = constants(&n);
+    for (int k = 0; k < n; ++k) {
+        if (is(cs[k].name)) {
+            return NameKind::kValue;
+        }
+    }
+    if (len >= 2 && len <= static_cast<size_t>(NamedLists::kMaxName)) {
+        char nm[NamedLists::kMaxName + 1];
+        std::memcpy(nm, name, len);
+        nm[len] = 0;
+        if (named_lists().find(nm) >= 0) {
+            return NameKind::kIndexable;
+        }
+    }
+    return NameKind::kUnknown;
+}
+
+// The implicit-multiplication rewrite of the source (bss, for the same
+// non-reentrancy reason as g_ops). Twice the input line: worst case is a
+// '*' after every character.
+char g_src[512];
+
 }  // namespace
 
 bool compile(const char* src, Program& out, const char** err) {
@@ -972,8 +1023,14 @@ bool compile(const char* src, Program& out, const char** err) {
 
     // Compiler itself is a shallow local; its operator stack is the file-static
     // g_ops (see there for the non-reentrancy argument).
+    if (!insert_implicit_mul(src, g_src, sizeof(g_src), classify_name)) {
+        if (err != nullptr) {
+            *err = "Expression too long";
+        }
+        return false;
+    }
     Compiler c;
-    c.s = src;
+    c.s = g_src;
     c.out = &out;
     const bool ok = c.run();
     if (!ok && err != nullptr) {

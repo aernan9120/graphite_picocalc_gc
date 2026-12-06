@@ -48,6 +48,12 @@ echo "== Compiling + linking test_layout =="
     src/render/pool.cpp \
     -o "$OUT/test_layout"
 
+echo "== Compiling + linking test_input_line =="
+"$CXX" -std=c++17 -O1 -Wall -Wextra \
+    -Isrc \
+    tests/host/test_input_line.cpp src/ui/input_line.cpp \
+    -o "$OUT/test_input_line"
+
 echo "== Compiling + linking test_graph =="
 "$CXX" -std=c++17 -O1 -Wall -Wextra -DTE_POW_FROM_RIGHT \
     -Isrc -Idrivers/tinyexpr \
@@ -300,6 +306,9 @@ echo "== Running test_math =="
 
 echo "== Running test_layout =="
 "$OUT/test_layout"
+
+echo "== Running test_input_line =="
+"$OUT/test_input_line"
 
 echo "== Running test_graph =="
 "$OUT/test_graph"

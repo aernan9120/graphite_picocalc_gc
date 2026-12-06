@@ -329,8 +329,16 @@ void test_compile_errors() {
     check_compile_error("(2+3", "Syntax error", "unclosed paren");
     check_compile_error("2+3)", "Syntax error", "unbalanced close");
     check_compile_error("nosuchfn(1)", "Syntax error", "unknown function");
-    check_compile_error("qq", "Syntax error", "unknown multi-char identifier");
+    // Two letters are now a product (`xy`, TI-style implicit multiply); a
+    // longer unknown run is still a mistyped name, not q*q*q.
+    check_compile_error("qqq", "Syntax error", "unknown multi-char identifier");
     check_compile_error("2 3", "Syntax error", "two operands, no operator");
+    // Implicit multiplication (TI-84 style): the rewrite ahead of the parser.
+    check_rpn("16x", "16 v23 *", "number then variable");
+    check_rpn("3x^2", "3 v23 2 ^ *", "coefficient binds looser than ^");
+    check_rpn("2(3+1)", "2 3 1 + *", "number then paren");
+    check_rpn("2pi", "2 3.14159 *", "number then pi");
+    check_rpn("2i", "2i", "imaginary shorthand stays one literal");
     check_compile_error(",", "Syntax error", "bare comma");
 }
 

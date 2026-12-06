@@ -80,7 +80,7 @@ protected:
 
     int selected_ = 0;
     bool editing_ = false;
-    ui::InputLine input_;
+    ui::InputLine input_{true};  // math entry: MathPrint exponent boxes
 
 private:
     void commit_edit();

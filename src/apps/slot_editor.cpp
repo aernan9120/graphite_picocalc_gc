@@ -230,21 +230,14 @@ void SlotEditorScreen::render(gfx::Framebuffer& fb) {
         } else {
             const char* text = field_text(i);
             const platform::Color color = cached_valid(i) ? kWhite : kRed;
-            // Truncate to the space left of the enable checkbox — long
-            // expressions (stored regression models) ran beneath it
-            // (HW 2026-07-19).
-            const int max_chars = (platform::kScreenW - 20 - expr_x) / font.width();
-            char shown[40];
-            if (static_cast<int>(std::strlen(text)) > max_chars && max_chars > 1 &&
-                max_chars < static_cast<int>(sizeof(shown))) {
-                // One ellipsis glyph instead of three ASCII dots, so one
-                // more character of the expression shows.
-                std::memcpy(shown, text, static_cast<size_t>(max_chars) - 1);
-                shown[max_chars - 1] = gfx::kGlyphEllipsis;
-                shown[max_chars] = 0;
-                font.draw_string(fb, expr_x, y, shown, color);
-            } else {
-                font.draw_string(fb, expr_x, y, text, color);
+            // Drawn as math entry shows it (raised exponents), clipped to
+            // the space left of the enable checkbox — long expressions
+            // (stored regression models) ran beneath it (HW 2026-07-19).
+            // A clipped one ends in an ellipsis glyph.
+            const int avail = platform::kScreenW - 20 - expr_x;
+            const int text_w = avail - font.width();
+            if (ui::draw_math_text(fb, expr_x, y, text_w, font, text, -1, true, color, nullptr)) {
+                font.draw_char(fb, expr_x + text_w, y, gfx::kGlyphEllipsis, color);
             }
         }
 

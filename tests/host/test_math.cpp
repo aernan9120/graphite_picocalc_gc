@@ -104,6 +104,42 @@ int main() {
     check_error("2+");
     check_error("(2+3");
 
+    // ---- implicit multiplication, TI-84 style (2026-12-06) ----
+    math::engine().evaluate("3->x");
+    check_near("16x", 48);
+    check_near("3x^2+2x", 33);
+    check_near("x^3 +x^2+22", 58);
+    check_near("2(x+1)", 8);
+    check_near("(x+1)(x-1)", 8);
+    check_near("x(x+1)", 12);
+    check_near("2pi", 2 * 3.14159265358979, 1e-10);
+    check_near("2sin(0)+1", 1);
+    check_near("xsqrt(4)", 6);
+    check_near("sqrt(4)x", 6);
+    check_near("1.5e2x", 450);
+    check_near("2e", 2 * 2.718281828459045, 1e-10);
+    check_near("x2", 6);
+    check_near("3!x", 18);
+    check_near("2^3x", 24);  // ^ binds tighter: (2^3)*x, as on the TI-84
+    {
+        char out[64];
+        auto rw = [&](const char* in) {
+            math::insert_implicit_mul(in, out, sizeof(out), [](const char* n, size_t len) {
+                return len == 1 ? math::NameKind::kValue : math::NameKind::kUnknown;
+            });
+            return static_cast<const char*>(out);
+        };
+        check(std::strcmp(rw("2x->a"), "2*x->a") == 0, "store target copied as typed");
+        check(std::strcmp(rw("5x>frac"), "5*x>frac") == 0, ">frac suffix copied as typed");
+        check(std::strcmp(rw("f(\"mi\")"), "f*(\"mi\")") == 0, "strings copied as typed");
+        check(std::strcmp(rw("[[1,2][3,4]]"), "[[1,2][3,4]]") == 0, "matrix rows not multiplied");
+        check(std::strcmp(rw("2[A][B]"), "2*[A]*[B]") == 0, "matrix refs multiplied");
+        check(std::strcmp(rw("1e-3x"), "1e-3*x") == 0, "scientific notation kept whole");
+        check(!math::insert_implicit_mul("2x", out, 3, [](const char*, size_t) {
+            return math::NameKind::kValue;
+        }), "overflow reported, not truncated");
+    }
+
     // ---- unary minus vs '^' (D51) ----
     // tinyexpr's TE_POW_FROM_RIGHT factor() used to hoist a negation out of a
     // power without knowing whether parentheses had closed it, and to re-base a

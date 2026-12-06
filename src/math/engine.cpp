@@ -32,16 +32,62 @@ constexpr size_t kMaxExpr = 256;
 // (HW 2026-08-08: the fault PC was this function's prologue). Safe to share:
 // preprocess is a pure string rewrite that calls nothing which re-enters it,
 // and the UI is single-threaded on core 0.
+// Names the engine resolves: a-z, theta, ans, the catalogue's functions
+// and constants, tinyexpr's own functions, and any extra variables the
+// current compile_with() binds (the sequence lags u1, v2, ...).
+const Engine::ExtraVar* g_pre_extras = nullptr;
+int g_pre_extra_count = 0;
+
+NameKind classify_engine_name(const char* name, size_t len) {
+    if (len == 1 && name[0] >= 'a' && name[0] <= 'z') {
+        return NameKind::kValue;
+    }
+    auto is = [&](const char* w) {
+        return std::strlen(w) == len && std::strncmp(w, name, len) == 0;
+    };
+    if (is("theta") || is("ans") || is("pi")) {
+        return NameKind::kValue;
+    }
+    // l1-l6 are lists, which this engine cannot evaluate: kept whole so
+    // they stay an error, never `l*1`.
+    if (len == 2 && name[0] == 'l' && name[1] >= '1' && name[1] <= '6') {
+        return NameKind::kIndexable;
+    }
+    for (int i = 0; i < g_pre_extra_count; ++i) {
+        if (is(g_pre_extras[i].name)) {
+            return NameKind::kValue;
+        }
+    }
+    int n = 0;
+    const ConstDescriptor* cs = constants(&n);
+    for (int i = 0; i < n; ++i) {
+        if (is(cs[i].name)) {
+            return NameKind::kValue;
+        }
+    }
+    const FnDescriptor* cat = catalog(&n);
+    for (int i = 0; i < n; ++i) {
+        if (is(cat[i].name)) {
+            return NameKind::kFunction;
+        }
+    }
+    static const char* const kTeFunctions[] = {
+        "abs",  "acos", "asin", "atan",  "atan2", "ceil", "cos",  "cosh", "exp",
+        "fac",  "floor", "ln",  "log",   "log10", "ncr",  "npr",  "pow",  "sin",
+        "sinh", "sqrt", "tan",  "tanh"};
+    for (const char* w : kTeFunctions) {
+        if (is(w)) {
+            return NameKind::kFunction;
+        }
+    }
+    return NameKind::kUnknown;
+}
+
 bool preprocess(const char* in, char* out, size_t out_len) {
     static char tmp[kMaxExpr];
-    size_t n = 0;
-    for (const char* p = in; *p != 0; ++p) {
-        if (n + 1 >= sizeof(tmp)) {
-            return false;
-        }
-        tmp[n++] = *p;
+    if (!insert_implicit_mul(in, tmp, sizeof(tmp), classify_engine_name)) {
+        return false;
     }
-    tmp[n] = 0;
 
     // Factorial rewrite, innermost-last: repeat until no '!' remains.
     while (true) {
@@ -105,7 +151,206 @@ bool preprocess(const char* in, char* out, size_t out_len) {
     return true;
 }
 
+bool is_digit(char c) {
+    return std::isdigit(static_cast<unsigned char>(c)) != 0;
+}
+
+bool is_letter(char c) {
+    return std::isalpha(static_cast<unsigned char>(c)) != 0;
+}
+
 }  // namespace
+
+bool insert_implicit_mul(const char* in, char* out, size_t out_len, NameClassifier classify) {
+    size_t n = 0;
+    auto put = [&](char c) {
+        if (n + 1 >= out_len) {
+            return false;
+        }
+        out[n++] = c;
+        return true;
+    };
+    // The previous token ended an operand (a number, a value name, ')',
+    // '}', ']' or a postfix '!'), so an operand starting now multiplies.
+    bool after_operand = false;
+    // ... and that operand takes '(' as an index rather than a factor.
+    bool indexable = false;
+    // ... and it was a number: `2 3` stays the error it is, not 6.
+    bool after_number = false;
+    auto begin_operand = [&]() { return !after_operand || put('*'); };
+    // Open '[' count: inside a `[[...]]` literal, `][` separates rows.
+    int brackets = 0;
+
+    const char* p = in;
+    while (*p != 0) {
+        const char c = *p;
+        if (c == ' ') {
+            if (!put(*p++)) {
+                return false;
+            }
+            continue;
+        }
+        if (c == '"') {  // a string argument, e.g. convert(v,"mi","km")
+            do {
+                if (!put(*p++)) {
+                    return false;
+                }
+            } while (*p != 0 && *p != '"');
+            if (*p == '"' && !put(*p++)) {
+                return false;
+            }
+            after_operand = false;
+            continue;
+        }
+        if (c == '>') {  // `->name` or `>frac`: copy the word as typed
+            if (!put(*p++)) {
+                return false;
+            }
+            while (*p == ' ' || is_letter(*p) || is_digit(*p) || *p == '_') {
+                if (!put(*p++)) {
+                    return false;
+                }
+            }
+            after_operand = false;
+            continue;
+        }
+        if (is_digit(c) || (c == '.' && is_digit(p[1]))) {
+            if (!after_number && !begin_operand()) {
+                return false;
+            }
+            while (is_digit(*p) || *p == '.') {
+                if (!put(*p++)) {
+                    return false;
+                }
+            }
+            // Scientific notation, as strtod reads it: 1.5e-3, 2E10. A bare
+            // trailing e (`2e`) is Euler's e, multiplied.
+            if ((*p == 'e' || *p == 'E') &&
+                (is_digit(p[1]) || ((p[1] == '-' || p[1] == '+') && is_digit(p[2])))) {
+                for (int k = 0; k < 2; ++k) {
+                    if (!put(*p++)) {
+                        return false;
+                    }
+                }
+                while (is_digit(*p)) {
+                    if (!put(*p++)) {
+                        return false;
+                    }
+                }
+            }
+            // The imaginary shorthand `2i` is one literal to the compiler.
+            if (*p == 'i' && !is_letter(p[1]) && !is_digit(p[1]) && p[1] != '_') {
+                if (!put(*p++)) {
+                    return false;
+                }
+            }
+            after_operand = true;
+            after_number = true;
+            indexable = false;
+            continue;
+        }
+        after_number = after_number && c == ' ';
+        if (is_letter(c)) {
+            const char* word = p;
+            while (is_letter(*p) || is_digit(*p) || *p == '_') {
+                ++p;
+            }
+            const char* end = p;
+            // Split the word into the longest known names, left to right:
+            // `xsin` -> x, sin; `pix` -> pi, x; `x2` -> x, 2.
+            constexpr int kMaxPieces = 16;
+            struct Piece {
+                unsigned char len;
+                NameKind kind;
+            } pieces[kMaxPieces];
+            int count = 0;
+            bool all_known = true;
+            bool has_long_name = false;
+            for (const char* w = word; w < end && count < kMaxPieces;) {
+                size_t take = 0;
+                NameKind kind = NameKind::kUnknown;
+                for (size_t len = static_cast<size_t>(end - w); len > 0; --len) {
+                    kind = classify(w, len);
+                    if (kind != NameKind::kUnknown) {
+                        take = len;
+                        break;
+                    }
+                }
+                if (take == 0 && is_digit(*w)) {
+                    take = 1;
+                    while (w + take < end && is_digit(w[take])) {
+                        ++take;
+                    }
+                    kind = NameKind::kValue;
+                } else if (take == 0) {
+                    take = 1;
+                    all_known = false;
+                }
+                has_long_name = has_long_name || (take > 1 && is_letter(*w));
+                pieces[count++] = {static_cast<unsigned char>(take > 255 ? 255 : take), kind};
+                w += take;
+            }
+            // Split only when it is safe to: every piece is a known name,
+            // and either the word is two characters (`xy`, `x2`) or it
+            // holds a multi-letter name (`xsin(`, `2pir`). A longer run of
+            // single letters (`nope`, `cost` for `costs`) is far more
+            // likely a mistyped name than a product, so it stays whole and
+            // stays an error.
+            const bool split = count > 1 && count < kMaxPieces && all_known &&
+                               (end - word <= 2 || has_long_name);
+            if (!split) {
+                count = 1;
+                pieces[0] = {0, classify(word, static_cast<size_t>(end - word))};
+            }
+            const char* w = word;
+            for (int i = 0; i < count; ++i) {
+                const size_t take = split ? pieces[i].len : static_cast<size_t>(end - word);
+                if (!begin_operand()) {
+                    return false;
+                }
+                for (size_t k = 0; k < take; ++k) {
+                    if (!put(w[k])) {
+                        return false;
+                    }
+                }
+                w += take;
+                after_operand = pieces[i].kind != NameKind::kFunction;
+                indexable = pieces[i].kind == NameKind::kIndexable ||
+                            pieces[i].kind == NameKind::kUnknown;
+            }
+            continue;
+        }
+        if (c == '(' || c == '{') {
+            if (after_operand && !(c == '(' && indexable) && !put('*')) {
+                return false;
+            }
+            after_operand = false;
+        } else if (c == '[') {
+            // A matrix ref `[A]` or literal: `2[A]` and `[A][B]` multiply,
+            // but inside a literal `][` separates its rows.
+            if (after_operand && brackets == 0 && !put('*')) {
+                return false;
+            }
+            ++brackets;
+            after_operand = false;
+        } else if (c == ')' || c == '}' || c == ']') {
+            if (c == ']' && brackets > 0) {
+                --brackets;
+            }
+            after_operand = true;
+            indexable = c == ']';  // [A](r,c) reads an element
+        } else if (c == '!') {
+            // Postfix factorial keeps the operand open: `3!x` is 3!*x.
+        } else {
+            after_operand = false;
+        }
+        if (!put(*p++)) {
+            return false;
+        }
+    }
+    out[n] = 0;
+    return true;
+}
 
 bool preprocess_factorial(const char* in, char* out, size_t out_len) {
     return preprocess(in, out, out_len);
@@ -341,7 +586,12 @@ void* Engine::compile_with(const char* expr, const ExtraVar* extras, int extra_c
         return nullptr;
     }
     char processed[kMaxExpr];
-    if (!preprocess(expr, processed, sizeof(processed))) {
+    g_pre_extras = extras;
+    g_pre_extra_count = extra_count;
+    const bool pre_ok = preprocess(expr, processed, sizeof(processed));
+    g_pre_extras = nullptr;
+    g_pre_extra_count = 0;
+    if (!pre_ok) {
         return nullptr;
     }
     if (sweep_slot != kNoComplexCheck && refs_complex_var(processed, sweep_slot)) {
