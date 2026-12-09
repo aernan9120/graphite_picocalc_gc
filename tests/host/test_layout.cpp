@@ -146,12 +146,10 @@ int main() {
         auto* s = build("sin");
         expect(s != nullptr && s->type == NodeType::kText && std::strcmp(s->t.text, "sin") == 0,
                "'sin' is not substituted");
-        // "sqrt(9)" renders as the radical glyph + (9) — a real call, not
-        // a text fallback (big radical over the arg is KIV).
+        // "sqrt(9)" draws as a root sign with a bar over the 9.
         auto* q = build("sqrt(9)");
-        expect(q != nullptr && q->type == NodeType::kHBox && q->h.count == 2 &&
-                   q->h.items[0]->t.text[0] == gfx::kGlyphSqrt,
-               "'sqrt(9)' uses the radical glyph");
+        expect(q != nullptr && q->type == NodeType::kRadical,
+               "'sqrt(9)' is a radical");
     }
 
     // Function call sin(x) -> HBox[Text("sin"), Paren(x)]
@@ -165,15 +163,13 @@ int main() {
     }
 
     // Function call in a fraction (HW-found 2026-07-11: rendered inline):
-    // 1/sqrt(2) stacks, denominator is the call HBox.
+    // 1/sqrt(2) stacks, denominator is the radical.
     {
         auto* n = build("1/sqrt(2)");
         expect(n != nullptr && n->type == NodeType::kFraction,
                "'1/sqrt(2)' is Fraction");
-        expect(n != nullptr && n->bin.b->type == NodeType::kHBox &&
-                   n->bin.b->h.count == 2 &&
-                   n->bin.b->h.items[0]->t.text[0] == gfx::kGlyphSqrt,
-               "denominator is the sqrt call");
+        expect(n != nullptr && n->bin.b->type == NodeType::kRadical,
+               "denominator is the radical");
     }
     {
         auto* n = build("sin(x)/2");
@@ -181,43 +177,36 @@ int main() {
                "'sin(x)/2' is Fraction");
     }
 
-    // Exact-form display (Phase 5 Stage 4): a single-atom radicand loses its
-    // parens, and a coefficient in front of a radical multiplies implicitly,
-    // so the CAS's "2*sqrt(2)" typesets as the handwritten "2√2".
+    // Square roots: the bar groups the radicand, so it has no parens, and
+    // a coefficient in front multiplies implicitly, so the CAS's
+    // "2*sqrt(2)" typesets as the handwritten "2√2".
     {
         auto* n = build("sqrt(2)");
-        expect(n != nullptr && n->type == NodeType::kHBox && n->h.count == 2 &&
-                   n->h.items[0]->t.text[0] == gfx::kGlyphSqrt &&
-                   n->h.items[1]->type == NodeType::kText,
-               "'sqrt(2)' is a bare radicand");
-        expect(n != nullptr && n->width == 2 * 8, "'sqrt(2)' width = 2 chars");
-
-        // A compound radicand still needs its parens — there is no vinculum.
+        expect(n != nullptr && n->type == NodeType::kRadical &&
+                   n->paren.child->type == NodeType::kText,
+               "'sqrt(2)' is a radical over 2");
+        expect(n != nullptr && n->width == 2 * 8 + 2 && n->height == 12 + 2,
+               "'sqrt(2)' is sign + radicand, with room for the bar");
         auto* c = build("sqrt(2+3)");
-        expect(c != nullptr && c->type == NodeType::kHBox && c->h.count == 2 &&
-                   c->h.items[1]->type == NodeType::kParen,
-               "'sqrt(2+3)' keeps its parens");
-
-        // ... and so does a radicand followed by '^', or "√x^2" would read
-        // as sqrt(x^2).
+        expect(c != nullptr && c->type == NodeType::kRadical &&
+                   c->paren.child->type == NodeType::kHBox,
+               "'sqrt(2+3)' covers the whole sum, no parens");
         auto* s = build("sqrt(x)^2");
         expect(s != nullptr && s->type == NodeType::kSuperscript &&
-                   s->bin.a->type == NodeType::kHBox &&
-                   s->bin.a->h.items[1]->type == NodeType::kParen,
-               "'sqrt(x)^2' keeps its parens under a power");
-
+                   s->bin.a->type == NodeType::kRadical,
+               "'sqrt(x)^2' raises the whole radical");
         auto* h = build("2*sqrt(2)");
         expect(h != nullptr && h->type == NodeType::kHBox && h->h.count == 2 &&
-                   h->h.items[1]->type == NodeType::kHBox,
+                   h->h.items[1]->type == NodeType::kRadical,
                "'2*sqrt(2)' drops the '*'");
-        expect(h != nullptr && h->width == 3 * 8, "'2*sqrt(2)' width = 3 chars");
-
-        // Anti-regression for the is_call() relaxation: a bare radicand must
-        // still count as "simple" so it stacks as a fraction numerator.
+        // A letter before it is a factor, not part of the name.
+        auto* x = build("xsqrt(2)");
+        expect(x != nullptr && x->type == NodeType::kHBox && x->h.count == 2 &&
+                   x->h.items[1]->type == NodeType::kRadical,
+               "'xsqrt(2)' is x times a radical");
         auto* f = build("sqrt(2) / 2");
         expect(f != nullptr && f->type == NodeType::kFraction &&
-                   f->bin.a->type == NodeType::kHBox &&
-                   f->bin.a->h.items[0]->t.text[0] == gfx::kGlyphSqrt,
+                   f->bin.a->type == NodeType::kRadical,
                "'sqrt(2) / 2' stacks with a radical numerator");
     }
 

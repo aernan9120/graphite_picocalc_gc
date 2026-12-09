@@ -22,6 +22,7 @@ const Font& small_font() {
     return font;
 }
 void Framebuffer::fill_rect(int, int, int, int, Color) {}
+void Framebuffer::draw_line(int, int, int, int, Color) {}
 }  // namespace gfx
 
 namespace {
@@ -234,6 +235,63 @@ int main() {
             std::printf("FAIL: deep nesting: %s\n", in.text());
             ++g_failures;
         }
+    }
+    // Square roots (Shift+F3 = F8): arrows step in and out at the ends.
+    {
+        ui::InputLine in(true);
+        type(in, "2");
+        in.on_key(key(Key::kF8));
+        type(in, "x+1");
+        in.on_key(key(Key::kRight));
+        type(in, "+3");
+        check_text(in, "2sqrt(x+1)+3", "F8, fill, RIGHT out");
+        in.on_key(key(Key::kHome));
+        in.on_key(key(Key::kRight));
+        in.on_key(key(Key::kRight));  // in, past the hidden name
+        type(in, "5");
+        check_text(in, "2sqrt(5x+1)+3", "RIGHT enters at the root's start");
+        in.on_key(key(Key::kLeft));
+        in.on_key(key(Key::kLeft));  // out of the front
+        type(in, "7");
+        check_text(in, "27sqrt(5x+1)+3", "LEFT leaves by the front");
+        in.set_text("sqrt(x)");
+        in.on_key(key(Key::kLeft));
+        type(in, "y");
+        check_text(in, "sqrt(xy)", "LEFT enters from the right");
+    }
+    // Roots: backspace, fractions inside, and typing the name by hand.
+    {
+        ui::InputLine in(true);
+        type(in, "1");
+        in.on_key(key(Key::kF8));
+        in.on_key(key(Key::kBackspace));
+        check_text(in, "1", "backspace removes an empty root");
+        in.set_text("sqrt(5)");
+        in.on_key(key(Key::kBackspace));  // steps in
+        in.on_key(key(Key::kBackspace));
+        in.on_key(key(Key::kBackspace));
+        check_text(in, "", "backspace steps in, clears it, then removes it");
+        in.on_key(key(Key::kF8));
+        in.on_key(key(Key::kF7));
+        type(in, "1");
+        in.on_key(key(Key::kDown));
+        type(in, "2");
+        in.on_key(key(Key::kRight));  // out of the fraction, still in the root
+        type(in, "+3");
+        in.on_key(key(Key::kRight));
+        type(in, "^2");
+        check_text(in, "sqrt(((1)/(2))+3)^(2)", "a fraction in a root, then a power of it");
+        in.set_text("(9)");
+        in.on_key(key(Key::kHome));
+        type(in, "sqrt4");
+        check_text(in, "sqrt(49)", "a name typed before parens becomes a root, cursor inside");
+        in.set_text("sqrt((1)/(2))");
+        for (int i = 0; i < 8; ++i) {
+            in.on_key(key(Key::kLeft));  // through the root's 7 characters, and out
+        }
+        in.on_key(key(Key::kLeft));
+        type(in, "3");
+        check_text(in, "3sqrt((1)/(2))", "a root's own paren is not a fraction's");
     }
     // Off by default: '^' is just a character (notes, file names).
     {

@@ -17,6 +17,7 @@ enum class NodeType : uint8_t {
     kFraction,
     kSuperscript,
     kParen,
+    kRadical,  // paren.child under a root sign and bar
 };
 
 // Single fixed-size node (pool-friendly). Fields are interpreted by

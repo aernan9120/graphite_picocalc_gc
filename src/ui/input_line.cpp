@@ -5,6 +5,8 @@
 #include <cstring>
 #include <initializer_list>
 
+#include "gfx/radical.hpp"
+
 namespace ui {
 
 namespace {
@@ -45,6 +47,30 @@ bool exponent_close_at(const char* buf, size_t len, size_t close) {
     return open >= 1 && buf[open - 1] == '^';
 }
 
+// A square-root box is the text "sqrt(...)" with its ')' matched; *close
+// is where that is.
+constexpr size_t kRootOpen = 5;  // strlen("sqrt(")
+
+bool root_at(const char* buf, size_t len, size_t at, size_t* close) {
+    if (at + kRootOpen >= len || std::memcmp(buf + at, "sqrt(", kRootOpen) != 0) {
+        return false;
+    }
+    const int c = matching_close_in(buf, len, at + kRootOpen - 1);
+    if (c < 0) {
+        return false;
+    }
+    *close = static_cast<size_t>(c);
+    return true;
+}
+
+bool root_close_at(const char* buf, size_t len, size_t close) {
+    if (close >= len || buf[close] != ')') {
+        return false;
+    }
+    const int open = matching_open_in(buf, close);
+    return open >= 4 && std::memcmp(buf + open - 4, "sqrt", 4) == 0;
+}
+
 // A fraction box is the text "((num)/(den))" with the parens matched:
 // the numerator runs [at+2, num_end), the denominator [num_end+3,
 // den_end), and the whole box ends with den_end+1.
@@ -54,6 +80,9 @@ bool fraction_at(const char* buf, size_t len, size_t at, size_t* num_end, size_t
     }
     if (at > 0 && buf[at - 1] == '^') {
         return false;  // that outer '(' belongs to an exponent box
+    }
+    if (at >= 4 && std::memcmp(buf + at - 4, "sqrt", 4) == 0) {
+        return false;  // ... or to a root's
     }
     const int m1 = matching_close_in(buf, len, at + 1);
     if (m1 < 0 || static_cast<size_t>(m1) + 2 >= len || buf[m1 + 1] != '/' || buf[m1 + 2] != '(') {
@@ -139,6 +168,17 @@ bool InputLine::insert_fraction() {
     return true;
 }
 
+bool InputLine::insert_root() {
+    if (len_ + kRootOpen + 1 >= kCapacity) {
+        return false;
+    }
+    for (const char c : {'s', 'q', 'r', 't', '(', ')'}) {
+        insert(c);
+    }
+    --cursor_;  // under the bar
+    return true;
+}
+
 // Where a fraction starting at `at` ends its numerator / denominator, if
 // `at` starts one.
 bool InputLine::fraction(size_t at, size_t* num_end, size_t* den_end) const {
@@ -160,6 +200,7 @@ bool InputLine::math_key(const platform::KeyEvent& ev, bool* handled) {
     *handled = true;
     size_t m1 = 0;
     size_t m2 = 0;
+    size_t rc = 0;
     // A fraction ending its numerator / denominator at `c`, if any.
     auto num_close = [&](size_t c) {
         if (c >= len_ || buf_[c] != ')') {
@@ -178,6 +219,8 @@ bool InputLine::math_key(const platform::KeyEvent& ev, bool* handled) {
     switch (ev.key) {
         case Key::kF7:  // Shift+F2: a stacked n/d fraction box
             return insert_fraction();
+        case Key::kF8:  // Shift+F3: a square root
+            return insert_root();
         case Key::kRight:
             // Left side -> numerator -> denominator -> right side.
             if (fraction(cursor_, &m1, &m2)) {
@@ -190,6 +233,11 @@ bool InputLine::math_key(const platform::KeyEvent& ev, bool* handled) {
             }
             if (den_close(cursor_)) {
                 cursor_ += 2;
+                return true;
+            }
+            // Under a root's bar; its far end is a plain step.
+            if (root_at(buf_, len_, cursor_, &rc)) {
+                cursor_ += kRootOpen;
                 return true;
             }
             // Into an exponent box: skip the hidden "^(" in one step.
@@ -210,6 +258,10 @@ bool InputLine::math_key(const platform::KeyEvent& ev, bool* handled) {
             }
             if (cursor_ >= 2 && fraction(cursor_ - 2, &m1, &m2)) {
                 cursor_ -= 2;
+                return true;
+            }
+            if (cursor_ >= kRootOpen && root_at(buf_, len_, cursor_ - kRootOpen, &rc)) {
+                cursor_ -= kRootOpen;
                 return true;
             }
             // Out of the front of a box: back over the hidden "^(".
@@ -261,6 +313,18 @@ bool InputLine::math_key(const platform::KeyEvent& ev, bool* handled) {
                 cursor_ -= 2;
                 return true;
             }
+            if (cursor_ >= kRootOpen && root_at(buf_, len_, cursor_ - kRootOpen, &rc)) {
+                if (rc == cursor_) {
+                    erase(cursor_ - kRootOpen, kRootOpen + 1);  // an empty root
+                } else {
+                    cursor_ -= kRootOpen;
+                }
+                return true;
+            }
+            if (cursor_ >= 1 && root_close_at(buf_, len_, cursor_ - 1)) {
+                --cursor_;
+                return true;
+            }
             if (cursor_ >= 2 && is_exponent_open(cursor_ - 2)) {
                 if (is_exponent_close(cursor_)) {
                     erase(cursor_ - 2, 3);  // an empty box goes entirely
@@ -286,6 +350,17 @@ bool InputLine::math_key(const platform::KeyEvent& ev, bool* handled) {
             if (num_close(cursor_) || den_close(cursor_)) {
                 return false;  // the hidden parts of a fraction stay
             }
+            if (root_at(buf_, len_, cursor_, &rc)) {
+                if (rc == cursor_ + kRootOpen) {
+                    erase(cursor_, kRootOpen + 1);
+                } else {
+                    cursor_ += kRootOpen;
+                }
+                return true;
+            }
+            if (root_close_at(buf_, len_, cursor_)) {
+                return false;
+            }
             if (is_exponent_open(cursor_)) {
                 if (is_exponent_close(cursor_ + 2)) {
                     erase(cursor_, 3);
@@ -309,6 +384,22 @@ bool InputLine::math_key(const platform::KeyEvent& ev, bool* handled) {
 }
 
 bool InputLine::on_key(const platform::KeyEvent& ev) {
+    const bool changed = edit_key(ev);
+    // Typing can complete a "sqrt(...)" around the cursor; its name is
+    // then hidden, so the cursor moves under the bar.
+    if (math_print_) {
+        size_t rc = 0;
+        for (size_t k = 1; k < kRootOpen && k <= cursor_; ++k) {
+            if (root_at(buf_, len_, cursor_ - k, &rc)) {
+                cursor_ += kRootOpen - k;
+                break;
+            }
+        }
+    }
+    return changed;
+}
+
+bool InputLine::edit_key(const platform::KeyEvent& ev) {
     using platform::Key;
     if (!ev.pressed) {
         return false;
@@ -390,9 +481,10 @@ struct Cell {
 struct Mark {
     int16_t x;
     int16_t y;
-    int16_t w;  // a bar's width; 0: a placeholder box; -1 / 1 with h: a bracket
+    int16_t w;  // a bar's width; 0: a placeholder box; -1 / 1 with h: a
+                // bracket; more with h: a root sign and its bar
     bool small;
-    int16_t h = 0;  // a left (w < 0) or right bracket's height
+    int16_t h = 0;  // a bracket's (w < 0: left) or root's height
 };
 constexpr int kMaxMarks = 64;
 constexpr int kBracketW = 4;
@@ -492,12 +584,31 @@ struct MathLayout {
                 continue;
             }
             // Exponents sit near the top of a main line, above a small one,
-            // and at the top of a fraction they raise.
+            // and at the top of a fraction or root they raise.
             int eref = small ? ref - 3 : ref + 1;
             if (after_frac && frac_top < eref) {
                 eref = frac_top;
             }
             after_frac = false;
+            size_t rc = 0;
+            if (boxes && ch == 's' && root_at(buf, len, i, &rc) && rc < e) {
+                const int sign = small ? kSmallW : main_w;
+                for (size_t k = i; k < i + kRootOpen; ++k) {
+                    cell(place, k, px, ref, small, true);
+                }
+                const Extent c = lay(i + kRootOpen, rc, small, px + sign, ref, place, true,
+                                     nest + 1);
+                const int rt = c.top - 2;  // the bar covers everything inside
+                const int rw = sign + c.w + 1;
+                mark(place, px, rt, rw, small, c.bot - rt);
+                top = rt < top ? rt : top;
+                bot = c.bot > bot ? c.bot : bot;
+                frac_top = rt;
+                after_frac = true;
+                px += rw + 1;
+                i = rc + 1;
+                continue;
+            }
             if (boxes && ch == '^') {
                 cell(place, i, px, ref, small, true);
                 Extent x{0, eref, eref + kSmallH};
@@ -619,6 +730,18 @@ bool draw_math_text(gfx::Framebuffer& fb, int x, int y, int w, const gfx::Font& 
     for (int k = 0; k < lay.nmarks; ++k) {
         const Mark& mk = marks[k];
         const int mx = x + mk.x - off;
+        if (mk.h > 0 && mk.w > 1) {
+            const int sign = mk.small ? small.width() : font.width();
+            if (mx >= x && mx + sign <= x + w) {
+                gfx::draw_radical_sign(fb, mx, mk.y, mk.y + mk.h, sign, color);
+            }
+            const int x0 = mx + sign - 2 < x ? x : mx + sign - 2;
+            const int x1 = mx + mk.w > x + w ? x + w : mx + mk.w;
+            if (x1 > x0) {
+                fb.fill_rect(x0, mk.y, x1 - x0, 1, color);
+            }
+            continue;
+        }
         if (mk.h > 0) {
             if (mx >= x && mx + 3 <= x + w) {
                 fb.fill_rect(mk.w < 0 ? mx : mx + 2, mk.y + 1, 1, mk.h - 2, color);

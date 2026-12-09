@@ -1,5 +1,6 @@
 #include "render/layout_render.hpp"
 
+#include "gfx/radical.hpp"
 #include "render/layout_builder.hpp"
 
 namespace render {
@@ -81,6 +82,14 @@ void render_node(const LayoutNode* node, gfx::Framebuffer& fb, int x, int y, con
             draw_paren(fb, x, y, node->height, true, font, color);
             render_node(child, fb, x + cw, y, font, color);
             draw_paren(fb, x + cw + child->width, y, node->height, false, font, color);
+            break;
+        }
+
+        case NodeType::kRadical: {
+            const int cw = font.width();
+            gfx::draw_radical_sign(fb, x, y, y + node->height, cw, color);
+            fb.draw_hline(x + cw - 2, y, node->width - cw + 1, color);
+            render_node(node->paren.child, fb, x + cw, y + 2, font, color);
             break;
         }
     }

@@ -59,6 +59,10 @@ public:
     // stacked over a bar, full size, taller than a line (see measure()). RIGHT goes left side -> numerator ->
     // denominator -> right side, LEFT the reverse, DOWN / UP hop between
     // numerator and denominator.
+    //
+    // So do square roots: Shift+F3 (F8) inserts "sqrt()" with the cursor
+    // inside, drawn as a root sign whose bar covers all of it. RIGHT and
+    // LEFT step in and out at its ends.
     void set_math_print(bool on) { math_print_ = on; }
 
     // Is the cursor inside a fraction box? (UP/DOWN then move within it.)
@@ -73,6 +77,8 @@ private:
     bool insert(char c);
     bool insert_exponent();
     bool insert_fraction();
+    bool insert_root();
+    bool edit_key(const platform::KeyEvent& ev);
     // Does a fraction box "((num)/(den))" start at `at`? Gives where its
     // numerator and denominator end (their hidden ')').
     bool fraction(size_t at, size_t* num_end, size_t* den_end) const;

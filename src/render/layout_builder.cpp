@@ -14,7 +14,6 @@ namespace {
 // The radical glyph, used as the display name of the `sqrt` call (see
 // parse_atom). Kept out of preprocess_glyphs so `sqrt(x)` still parses as
 // a function call.
-const char kSqrtGlyph[2] = {gfx::kGlyphSqrt, 0};
 
 // Rewrite known identifiers/operators to the real math glyphs the main
 // font bakes at high slots, before parsing (D24 pi; complex i, polar
@@ -83,24 +82,16 @@ bool is_call(const LayoutNode* n) {
     if (n == nullptr) {
         return false;  // the pool ran dry building it
     }
-    // name(args): a Text name followed by a Paren. The name is normally
-    // alphabetic, but sqrt renders as the single radical glyph.
+    // name(args): a Text name followed by a Paren.
     if (n->type != NodeType::kHBox || n->h.count != 2 || n->h.items[0]->type != NodeType::kText) {
         return false;
-    }
-    if (n->h.items[0]->t.text[0] == gfx::kGlyphSqrt) {
-        // Radicals also take the bare-radicand shape (Stage 4): "√2" is
-        // HBox[radical, Text] rather than HBox[radical, Paren]. Keeping it a
-        // "call" is what lets sqrt(2)/2 still stack as a fraction.
-        return n->h.items[1]->type == NodeType::kParen || n->h.items[1]->type == NodeType::kText;
     }
     return std::isalpha(static_cast<unsigned char>(n->h.items[0]->t.text[0])) != 0 &&
            n->h.items[1]->type == NodeType::kParen;
 }
 
-// A radical call, in either the parenthesized or bare-radicand shape.
 bool is_radical(const LayoutNode* n) {
-    return is_call(n) && n->h.items[0]->t.text[0] == gfx::kGlyphSqrt;
+    return n != nullptr && n->type == NodeType::kRadical;
 }
 
 // A single-glyph atom that reads as a symbol rather than a value — pi,
@@ -124,7 +115,8 @@ bool is_simple(const LayoutNode* n) {
     // stack (D2, revised on 2026-07-11 test-drive feedback).
     return n != nullptr &&
            (n->type == NodeType::kText || n->type == NodeType::kParen ||
-            n->type == NodeType::kFraction || n->type == NodeType::kSuperscript || is_call(n));
+            n->type == NodeType::kFraction || n->type == NodeType::kSuperscript ||
+            n->type == NodeType::kRadical || is_call(n));
 }
 
 LayoutNode* make_fraction(LayoutNode* num, LayoutNode* den, const Metrics& m) {
@@ -209,6 +201,23 @@ LayoutNode* make_paren(LayoutNode* child, const Metrics& m) {
     n->width = child->width + 2 * m.char_w;
     n->height = child->height;
     n->baseline = child->baseline;
+    return n;
+}
+
+// A square root: the sign, then the child under a bar 2 px above it.
+LayoutNode* make_radical(LayoutNode* child, const Metrics& m) {
+    if (child == nullptr) {
+        return nullptr;
+    }
+    auto* n = pool_new<LayoutNode>();
+    if (n == nullptr) {
+        return child;
+    }
+    n->type = NodeType::kRadical;
+    n->paren.child = child;
+    n->width = child->width + m.char_w + 2;
+    n->height = child->height + 2;
+    n->baseline = child->baseline + 2;
     return n;
 }
 
@@ -375,16 +384,20 @@ struct Parser {
             while (std::isalnum(static_cast<unsigned char>(*p)) != 0) {
                 ++p;
             }
-            const int ident_len = static_cast<int>(p - start);
+            int ident_len = static_cast<int>(p - start);
+            // "xsqrt(2)" is x times a root.
+            if (ident_len > 4 && *p == '(' && std::memcmp(p - 4, "sqrt", 4) == 0) {
+                p -= 4;
+                ident_len -= 4;
+                return make_text(start, ident_len, m);
+            }
             // Most known-name glyph substitution (pi/i/theta) happens up
             // front in preprocess_glyphs(). `sqrt` is special: it's a
             // function, so it stays an identifier here (the call parsing
-            // below keeps the "(args)") but its name renders as the radical
-            // glyph — an inline "√(x)". (A big radical over the argument is
-            // KIV — testdrive 2026-07-21.)
+            // below reads the "(args)") and draws as a root sign whose bar
+            // covers the argument.
             const bool is_sqrt = ident_len == 4 && std::memcmp(start, "sqrt", 4) == 0;
-            LayoutNode* name =
-                is_sqrt ? make_text(kSqrtGlyph, 1, m) : make_text(start, ident_len, m);
+            LayoutNode* name = make_text(start, ident_len, m);
             skip_spaces();
             if (*p == '(') {  // Function call: name followed by (args)
                 ++p;
@@ -397,14 +410,10 @@ struct Parser {
                 if (*p == ')') {
                     ++p;
                 }
-                skip_spaces();
-                // Bare radicand (Stage 4): "√2", not "√(2)". Only when the
-                // argument is a single atom, and never when a '^' follows —
-                // there is no vinculum, so the parens are the only grouping
-                // and "√x^2" must not read as sqrt(x^2).
-                const bool bare =
-                    is_sqrt && args != nullptr && args->type == NodeType::kText && *p != '^';
-                LayoutNode* group = bare ? args : make_paren(args, m);
+                if (is_sqrt) {
+                    return make_radical(args, m);
+                }
+                LayoutNode* group = make_paren(args, m);
                 LayoutNode* pair[2] = {name, group};
                 return make_hbox(pair, 2);
             }
