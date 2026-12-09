@@ -184,8 +184,7 @@ by the build, so read them before adding a dependency edge.
 
 ## Licensing your contribution
 
-The project's own code is MIT; the combined firmware binary is GPL-2.0 because
-of the vendored display and keyboard drivers. Contributions to `src/`, `tests/`,
-`scripts/` and `docs/` are taken as MIT. See [NOTICE.md](NOTICE.md) for the
+This fork is licensed under the GNU GPL, version 3 (upstream Graphite is MIT).
+Contributions to `src/`, `tests/`, `scripts/` and `docs/` are taken as GPLv3. See [NOTICE.md](NOTICE.md) for the
 full component table — including the font headers in `src/gfx/fonts/`, which
-carry their upstream fonts' licenses rather than MIT.
+carry their upstream fonts' licenses rather than the GPL.

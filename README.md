@@ -1,14 +1,32 @@
-# Graphite — a graphing calculator for the PicoCalc
+# Graphite [aernan fork] — a graphing calculator for the PicoCalc
+
+> [!IMPORTANT]
+> **This is an independent fork, and it deliberately departs from upstream's
+> original idea.** [moodoki's Graphite](https://github.com/moodoki/graphite_picocalc_gc)
+> is a TI-83/84-*inspired* calculator with its own way of working, for both the
+> Pico 1 and the Pico 2. This fork aims to *work like* a TI-84 Plus CE, on the
+> **Pico 2 only**, and is licensed **GPLv3** rather than MIT. Changes here are
+> not endorsed by upstream: please report problems with this fork
+> [here](https://github.com/aernan9120/graphite_picocalc_gc/issues), not there.
+>
+> What differs so far:
+> - **TI-84-style entry** — implicit multiplication (`16x`, `2(x+1)`), exponents
+>   typed as superscripts, and stacked fractions (Shift+F2) moved through with
+>   the arrow keys.
+> - **15 Y= functions** instead of 7.
+> - **No Pico 1 (RP2040) build.**
+>
+> The rest of this page, and the docs, come from upstream and may still describe
+> how upstream behaves.
 
 [![Build](https://github.com/moodoki/graphite_picocalc_gc/actions/workflows/build.yml/badge.svg)](https://github.com/moodoki/graphite_picocalc_gc/actions/workflows/build.yml)
 [![Docs](https://github.com/moodoki/graphite_picocalc_gc/actions/workflows/docs.yml/badge.svg)](https://github.com/moodoki/graphite_picocalc_gc/actions/workflows/docs.yml)
 [![Release](https://img.shields.io/github/v/release/moodoki/graphite_picocalc_gc?label=release)](https://github.com/moodoki/graphite_picocalc_gc/releases/latest)
-[![License](https://img.shields.io/badge/license-MIT%20%C2%B7%20firmware%20GPL--2.0-blue)](NOTICE.md)
+[![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 TI-83/84-inspired graphing calculator firmware for the
 [ClockworkPi PicoCalc](https://www.clockworkpi.com/picocalc), written in C++17
-on the Raspberry Pi Pico SDK. Runs on both the Pico 1 H (RP2040) and Pico 2 H
-(RP2350) modules from one source tree.
+on the Raspberry Pi Pico SDK. This fork runs on the Pico 2 H (RP2350) module.
 
 **[Download v0.6.0 (aernan fork)](https://github.com/aernan9120/graphite_picocalc_gc/releases/latest)**
 · [Features](FEATURES.md) · [How to use it](USAGE.md) ·
@@ -157,14 +175,13 @@ No obligation, and nothing in the firmware is gated behind it.
 
 A personal project, for fun, education and sharing.
 
-- **This project's own code** (`src/`, `tests/`, `scripts/`, `docs/`) is
-  **MIT** — see [LICENSE](LICENSE). Reuse the math engine, graph subsystem or
-  renderer freely.
-- **The combined firmware binary** links GPL-2.0 vendored drivers (display and
-  keyboard, from Coyote OS), so the firmware as a whole is distributed under
-  **GPL-2.0**.
+- **This fork**, source and firmware, is licensed under the **GNU GPL,
+  version 3** — see [LICENSE](LICENSE). Upstream Graphite is MIT.
+- **Code from upstream Graphite** is © Teck Yian Lim; the MIT notice is kept in
+  [LICENSE.MIT](LICENSE.MIT), and the original code remains available under MIT
+  from [upstream](https://github.com/moodoki/graphite_picocalc_gc).
 - **The font headers** in `src/gfx/fonts/` carry their upstream fonts'
-  licenses (SIL OFL 1.1, BSD-2-Clause, public domain), not MIT.
+  licenses (SIL OFL 1.1, BSD-2-Clause, public domain), not the GPL.
 
-[NOTICE.md](NOTICE.md) has the full component table and scopes what a fully
-permissive firmware would take — a future option, not a roadmap item.
+[NOTICE.md](NOTICE.md) has the full component table and covers the
+bundled drivers.
