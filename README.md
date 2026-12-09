@@ -11,7 +11,8 @@
 >
 > What differs so far:
 > - **TI-84-style entry** — implicit multiplication (`16x`, `2(x+1)`), exponents
->   typed as superscripts, and stacked fractions (Shift+F2) moved through with
+>   typed as superscripts, and stacked fractions (Shift+F2) and square roots
+>   (Shift+F3) moved through with
 >   the arrow keys.
 > - **15 Y= functions** instead of 7.
 > - **No Pico 1 (RP2040) build.**
