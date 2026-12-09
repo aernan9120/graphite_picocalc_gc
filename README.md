@@ -29,7 +29,7 @@ TI-83/84-inspired graphing calculator firmware for the
 [ClockworkPi PicoCalc](https://www.clockworkpi.com/picocalc), written in C++17
 on the Raspberry Pi Pico SDK. This fork runs on the Pico 2 H (RP2350) module.
 
-**[Download v0.7.0 (aernan fork)](https://github.com/aernan9120/graphite_picocalc_gc/releases/latest)**
+**[Download v0.7.1 (aernan fork)](https://github.com/aernan9120/graphite_picocalc_gc/releases/latest)**
 · [Features](FEATURES.md) · [How to use it](USAGE.md) ·
 [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
