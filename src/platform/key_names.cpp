@@ -20,7 +20,8 @@ constexpr NamedKey kNamedKeys[] = {
     {"space", Key::kSpace}, {"tab", Key::kTab},     {"back", Key::kBackspace},
     {"del", Key::kDel},     {"home", Key::kHome},   {"f1", Key::kF1},
     {"f2", Key::kF2},       {"f3", Key::kF3},       {"f4", Key::kF4},
-    {"f5", Key::kF5},       {"f6", Key::kF6},
+    {"f5", Key::kF5},       {"f6", Key::kF6},       {"f7", Key::kF7},
+    {"f8", Key::kF8},       {"f9", Key::kF9},       {"f10", Key::kF10},
 };
 
 }  // namespace

@@ -8,6 +8,16 @@
 
 namespace ui {
 
+// How far math entry reaches above and below its line: rows relative to
+// the y it is drawn at, bottoms exclusive. Plain text is [0, font height);
+// a stacked fraction reaches past both ends.
+struct MathExtent {
+    int top;
+    int bot;
+    int cursor_top;
+    int cursor_bot;
+};
+
 // Single-line text editor with cursor (task 2.8): insert, backspace,
 // delete, left/right/home, horizontal scroll for long content.
 class InputLine {
@@ -32,6 +42,9 @@ public:
     void render(gfx::Framebuffer& fb, int x, int y, int w, const gfx::Font& font,
                 bool focused) const;
 
+    // The rows render() will draw on, so a screen can make room.
+    MathExtent measure(const gfx::Font& font) const;
+
     // TI-84 MathPrint-style exponents, for math entry (home, Y=). Typing
     // '^' opens an exponent box: it inserts "^()" with the cursor inside,
     // and the box's contents draw small and raised with the "^(" and ")"
@@ -40,7 +53,16 @@ public:
     // itself stays ordinary — "x^(3)+x^2" — so every parser, the
     // history and saved files are unaffected; a recalled "x^2" draws its
     // exponent raised too. Off by default (notes, file names, scripts).
+    //
+    // Fractions work the same way (TI n/d): Shift+F2 (F7) inserts the box
+    // "((num)/(den))" with the cursor in the numerator, and it draws
+    // stacked over a bar, full size, taller than a line (see measure()). RIGHT goes left side -> numerator ->
+    // denominator -> right side, LEFT the reverse, DOWN / UP hop between
+    // numerator and denominator.
     void set_math_print(bool on) { math_print_ = on; }
+
+    // Is the cursor inside a fraction box? (UP/DOWN then move within it.)
+    bool in_fraction() const;
 
 private:
     char buf_[kCapacity] = {};
@@ -50,6 +72,10 @@ private:
 
     bool insert(char c);
     bool insert_exponent();
+    bool insert_fraction();
+    // Does a fraction box "((num)/(den))" start at `at`? Gives where its
+    // numerator and denominator end (their hidden ')').
+    bool fraction(size_t at, size_t* num_end, size_t* den_end) const;
     void erase(size_t at, size_t n);
     // Is the ')' at `close` the hidden end of an exponent box "^(...)"?
     bool is_exponent_close(size_t close) const;
@@ -67,5 +93,8 @@ private:
 bool draw_math_text(gfx::Framebuffer& fb, int x, int y, int w, const gfx::Font& font,
                     const char* text, int cursor, bool math_print, platform::Color color,
                     const platform::Color* bg);
+
+MathExtent measure_math_text(const gfx::Font& font, const char* text, int cursor,
+                             bool math_print);
 
 }  // namespace ui

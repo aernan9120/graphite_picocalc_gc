@@ -110,7 +110,8 @@ EvalScratch g_eval;
 
 // Screen layout (spec section 4.4, sized for the interim 8x12 font).
 constexpr int kStatusH = 16;
-constexpr int kInputY = 268;
+constexpr int kInputY = 268;  // the input area's top, for one line
+constexpr int kInputMinY = 100;  // and at its tallest
 constexpr int kSoftkeyY = 296;
 
 // Exact-form display (Phase 5 §10.1, 4D.24): a second, side-effect-free CAS
@@ -140,7 +141,22 @@ bool apply_exact_form(const char* expr, double value, int stored_var, bool suppr
 // typing fast path (~28 of 320 rows). Enter includes the status bar so
 // the battery/mode indicators refresh at every evaluation.
 void HomeScreen::invalidate_input() {
-    invalidate(kInputY, kSoftkeyY);
+    const int top = input_band().top;
+    // A changed height moves the history above it too.
+    invalidate(top == drawn_input_top_ ? top : kStatusH, kSoftkeyY);
+}
+
+HomeScreen::InputBand HomeScreen::input_band() const {
+    const ui::MathExtent e = input_.measure(gfx::main_font());
+    InputBand b{};
+    b.text_y = kSoftkeyY - 4 - e.bot;
+    b.top = std::min(kInputY, b.text_y + e.top - 6);
+    if (b.top < kInputMinY) {
+        // Too tall even so: show the part the cursor is in.
+        b.top = kInputMinY;
+        b.text_y = std::max(b.text_y, kInputMinY + 4 - e.cursor_top);
+    }
+    return b;
 }
 
 void HomeScreen::invalidate_history() {
@@ -957,6 +973,12 @@ bool HomeScreen::on_key(const platform::KeyEvent& ev) {
             }
             return true;
         case Key::kUp:
+            // Inside a fraction box, UP/DOWN move between its numerator
+            // and denominator (the input line handles them).
+            if (input_.in_fraction() && input_.on_key(ev)) {
+                invalidate_input();
+                return true;
+            }
             // Modifier+UP scrolls the history view; plain UP walks back
             // through past inputs shell-style (supersedes task 5.5's
             // single-recall). Alt/Ctrl, because the STM32 swallows
@@ -981,6 +1003,10 @@ bool HomeScreen::on_key(const platform::KeyEvent& ev) {
             }
             return true;
         case Key::kDown:
+            if (input_.in_fraction() && input_.on_key(ev)) {
+                invalidate_input();
+                return true;
+            }
             if (ev.alt_held || ev.ctrl_held || ev.shift_held) {
                 if (scroll_ > 0) {
                     --scroll_;
@@ -1069,7 +1095,9 @@ void HomeScreen::render(gfx::Framebuffer& fb) {
     // symbolic results are typeset in the accent color (Phase 5, 4D.21).
     const render::Metrics metrics{font.width(), font.height()};
     const int visible = visible_count();  // cls hides older entries
-    int y = kInputY - 4;
+    const InputBand band = input_band();
+    drawn_input_top_ = band.top;
+    int y = band.top - 4;
     for (int n = scroll_; y > kStatusH + lh && n < visible; ++n) {
         const Entry* e = entry_from_newest(n);
         if (e == nullptr) {
@@ -1134,10 +1162,16 @@ void HomeScreen::render(gfx::Framebuffer& fb) {
     }
 
     // Input area
-    fb.draw_hline(0, kInputY, platform::kScreenW, kGrayLine);
-    font.draw_char(fb, 2, kInputY + 8, '>', kGreen);
-    input_.render(fb, 2 + font.width() + 2, kInputY + 8, platform::kScreenW - font.width() - 8,
+    fb.draw_hline(0, band.top, platform::kScreenW, kGrayLine);
+    const int px0 = fb.pane_x0();
+    const int py0 = fb.pane_y0();
+    const int px1 = fb.pane_x1();
+    const int py1 = fb.pane_y1();
+    fb.set_pane_clip(px0, std::max(py0, band.top + 1), px1, std::min(py1, kSoftkeyY));
+    font.draw_char(fb, 2, band.text_y, '>', kGreen);
+    input_.render(fb, 2 + font.width() + 2, band.text_y, platform::kScreenW - font.width() - 8,
                   font, true);
+    fb.set_pane_clip(px0, py0, px1, py1);
 
     // Help discoverability (typed-command era): dim hint on the empty
     // input line pointing at `help`. kGridLine, not kGrayLine — the
@@ -1145,7 +1179,7 @@ void HomeScreen::render(gfx::Framebuffer& fb) {
     // 2026-07-18).
     if (input_.empty()) {
         const char* hint = "type help for docs";
-        font.draw_string(fb, platform::kScreenW - font.text_width(hint) - 4, kInputY + 8, hint,
+        font.draw_string(fb, platform::kScreenW - font.text_width(hint) - 4, band.text_y, hint,
                          kGridLine);
     }
 

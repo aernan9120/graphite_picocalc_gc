@@ -56,13 +56,14 @@ int main() {
                "'1/2' bar centers on text midline");
     }
 
-    // Complex operand: (1+2)/x keeps a paren numerator, still a fraction
+    // Complex operand: (1+2)/x is a fraction; the bar groups the
+    // numerator, so its parens go (MathPrint n/d)
     {
         auto* n = build("(1+2)/x");
         expect(n != nullptr && n->type == NodeType::kFraction,
                "'(1+2)/x' is Fraction");
-        expect(n != nullptr && n->bin.a->type == NodeType::kParen,
-               "numerator is Paren");
+        expect(n != nullptr && n->bin.a->type == NodeType::kHBox,
+               "numerator is the bare sum, no parens");
     }
 
     // Non-simple operand: sum in numerator without parens -> inline '/'
@@ -235,14 +236,24 @@ int main() {
         expect(n != nullptr && n->type == NodeType::kHBox, "'1/-2' stays inline");
     }
 
-    // Nested: (1+2)/(3^4) — fraction of two parens, den paren contains super
+    // Nested: (1+2)/(3^4) — fraction whose parens drop; den is the super
     {
         auto* n = build("(1+2)/(3^4)");
         expect(n != nullptr && n->type == NodeType::kFraction,
                "'(1+2)/(3^4)' is Fraction");
-        expect(n != nullptr && n->bin.b->type == NodeType::kParen &&
-                   n->bin.b->paren.child->type == NodeType::kSuperscript,
-               "denominator paren wraps a superscript");
+        expect(n != nullptr && n->bin.b->type == NodeType::kSuperscript,
+               "denominator is the superscript, unparenthesized");
+    }
+    // An n/d box "((a)/(b))" draws as a bare fraction; raised to a power
+    // it keeps its parens.
+    {
+        auto* n = build("((x+1)/(x-3))");
+        expect(n != nullptr && n->type == NodeType::kFraction,
+               "'((x+1)/(x-3))' is a bare Fraction");
+        n = build("((x+1)/(x-3))^2");
+        expect(n != nullptr && n->type == NodeType::kSuperscript &&
+                   n->bin.a->type == NodeType::kParen,
+               "a fraction raised to a power keeps its parens");
     }
 
     // Scientific literal is one Text node (HW-found: "1e10" rendered "1")

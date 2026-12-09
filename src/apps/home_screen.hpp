@@ -93,6 +93,14 @@ private:
 
     ui::InputLine input_{true};  // math entry: MathPrint exponent boxes
 
+    // Where the input area sits. It grows upward, over the history, to fit
+    // a stacked fraction.
+    struct InputBand {
+        int top;     // its top rule
+        int text_y;  // the entry line's y
+    };
+    InputBand input_band() const;
+    int drawn_input_top_ = 0;  // the top last drawn
     void invalidate_input();
     void invalidate_history();
 

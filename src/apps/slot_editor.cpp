@@ -55,20 +55,50 @@ void SlotEditorScreen::on_activate() {
     // Fields can change while this screen is off the stack; activate()
     // runs on every push/pop/replace that surfaces it.
     refresh_valid();
+    update_heights();
     scroll_to_selected();
 }
 
 // Softkey bar height; rows end above it.
 constexpr int kSoftkeyH = 20;
 
-int SlotEditorScreen::visible_rows() const {
+int SlotEditorScreen::rows_from(int top) const {
     // +2: a row's selection band starts 2 px above its text.
-    const int rows = (platform::kScreenH - kSoftkeyH - kTopY + 2) / row_h_;
-    return rows < field_count_ ? rows : field_count_;
+    int room = platform::kScreenH - kSoftkeyH - kTopY + 2;
+    int rows = 0;
+    while (top + rows < field_count_ && row_h(top + rows) <= room) {
+        room -= row_h(top + rows);
+        ++rows;
+    }
+    return rows > 0 ? rows : 1;
 }
 
 int SlotEditorScreen::row_y(int i) const {
-    return kTopY + (i - top_) * row_h_;
+    int y = kTopY;
+    for (int k = top_; k < i; ++k) {
+        y += row_h(k);
+    }
+    return y;
+}
+
+void SlotEditorScreen::update_heights() {
+    const auto& font = gfx::main_font();
+    bool changed = false;
+    for (int i = 0; i < field_count_ && i < kMaxFields; ++i) {
+        const bool edited = editing_ && i == selected_;
+        const ui::MathExtent e = edited
+                                     ? input_.measure(font)
+                                     : ui::measure_math_text(font, field_text(i), -1, true);
+        const int need = e.bot - e.top + 6;
+        const auto h = static_cast<uint16_t>(need > row_h_ ? need : row_h_);
+        const auto dy = static_cast<uint8_t>(e.top < 0 ? -e.top : 0);
+        changed = changed || h != heights_[i] || dy != text_dy_[i];
+        heights_[i] = h;
+        text_dy_[i] = dy;
+    }
+    if (changed) {
+        invalidate_all();
+    }
 }
 
 // Row i's band for partial redraw, including the selection fill that
@@ -77,16 +107,17 @@ void SlotEditorScreen::invalidate_row(int i) {
     if (i < top_ || i >= top_ + visible_rows()) {
         return;
     }
-    invalidate(row_y(i) - 2, row_y(i) + row_h_ - 2);
+    invalidate(row_y(i) - 2, row_y(i) + row_h(i) - 2);
 }
 
 void SlotEditorScreen::scroll_to_selected() {
-    const int vis = visible_rows();
-    int top = top_;
-    if (selected_ < top) {
-        top = selected_;
-    } else if (selected_ >= top + vis) {
-        top = selected_ - vis + 1;
+    int top = selected_ < top_ ? selected_ : top_;
+    while (selected_ >= top + rows_from(top)) {
+        ++top;
+    }
+    // Rows that shrank must not leave blank space below the last one.
+    while (top > 0 && top - 1 + rows_from(top - 1) >= field_count_) {
+        --top;
     }
     if (top != top_) {
         top_ = top;
@@ -109,6 +140,7 @@ bool SlotEditorScreen::on_key(const platform::KeyEvent& ev) {
     const bool handled = handle_key(ev);
     // Selection can move from the base keys or from a subclass hook
     // (parametric's after_commit focuses the paired row).
+    update_heights();
     scroll_to_selected();
     return handled;
 }
@@ -214,10 +246,12 @@ void SlotEditorScreen::render(gfx::Framebuffer& fb) {
 
     const int vis = visible_rows();
     for (int i = top_; i < top_ + vis && i < field_count_; ++i) {
-        const int y = row_y(i);
+        const int row = row_y(i);
+        const int y = row + (i < kMaxFields ? text_dy_[i] : 0);
         const bool sel = (i == selected_);
         if (sel) {
-            fb.fill_rect(0, y - 2, platform::kScreenW, row_h_, platform::Color::from_rgb(0, 0, 60));
+            fb.fill_rect(0, row - 2, platform::kScreenW, row_h(i),
+                         platform::Color::from_rgb(0, 0, 60));
         }
 
         char label[12];  // "u(nMin)=" needs 9 (4D.8)
@@ -259,7 +293,7 @@ void SlotEditorScreen::render(gfx::Framebuffer& fb) {
     // is taller than the screen.
     if (field_count_ > vis) {
         const int track_top = kTopY - 2;
-        const int track_h = vis * row_h_;
+        const int track_h = row_y(top_ + vis) - kTopY;
         const int thumb_h = track_h * vis / field_count_;
         const int thumb_y = track_top + track_h * top_ / field_count_;
         const auto track = platform::Color::from_rgb(40, 40, 40);

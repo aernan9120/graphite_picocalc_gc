@@ -67,9 +67,9 @@ protected:
     virtual const char* softkey_text() const { return "ENTER:EDIT SPC:SEL DEL:CLR F5:GRPH"; }
 
     void invalidate_row(int i);
-    // Rows that fit between the status bar and the softkey bar; longer
-    // lists (Y= has 15 slots) scroll to keep the selection in view.
-    int visible_rows() const;
+    // Rows that fit, from top_, between the status bar and the softkey bar;
+    // longer lists (Y= has 15 slots) scroll to keep the selection in view.
+    int visible_rows() const { return rows_from(top_); }
     void begin_edit();
     // Re-run field_valid() over every field and cache the answers.
     // Whole-table rather than per-row: the sequence editor's commit and
@@ -88,6 +88,11 @@ private:
     // Move top_ so selected_ is on screen; repaints everything if it moved.
     void scroll_to_selected();
     int row_y(int i) const;
+    int rows_from(int top) const;
+    int row_h(int i) const { return i < kMaxFields ? heights_[i] : row_h_; }
+    // Re-measure every row (one holding a stacked fraction is taller than
+    // row_h_); repaints everything if any changed.
+    void update_heights();
 
     // Widest editor today is the parametric one at 2 * kParametricSlots
     // = 12; valid_mask_ is one bit per field.
@@ -98,6 +103,8 @@ private:
     int field_count_;
     int row_h_;
     int top_ = 0;  // first visible field
+    uint16_t heights_[kMaxFields] = {};
+    uint8_t text_dy_[kMaxFields] = {};  // the line's drop within its row
     uint16_t valid_mask_ = 0;
 };
 

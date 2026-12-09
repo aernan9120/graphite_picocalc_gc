@@ -135,6 +135,14 @@ LayoutNode* make_fraction(LayoutNode* num, LayoutNode* den, const Metrics& m) {
     if (n == nullptr) {
         return num;  // Degrade gracefully
     }
+    // The bar groups each side, so their outer parens go: (x+1)/(x-3)
+    // stacks as x+1 over x-3, the way MathPrint shows an n/d box.
+    if (num->type == NodeType::kParen && num->paren.child != nullptr) {
+        num = num->paren.child;
+    }
+    if (den->type == NodeType::kParen && den->paren.child != nullptr) {
+        den = den->paren.child;
+    }
     n->type = NodeType::kFraction;
     n->bin.a = num;
     n->bin.b = den;
@@ -430,6 +438,12 @@ struct Parser {
             ++p;
             LayoutNode* exp = parse_power();
             return make_super(base, exp);
+        }
+        // A parenthesized lone fraction — an n/d box, "((a)/(b))" — needs
+        // no parens unless it is raised to a power (kept above).
+        if (base != nullptr && base->type == NodeType::kParen && base->paren.child != nullptr &&
+            base->paren.child->type == NodeType::kFraction) {
+            return base->paren.child;
         }
         return base;
     }

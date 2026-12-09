@@ -1,4 +1,4 @@
-// InputLine's MathPrint exponent boxes (2026-12-06): the key handling
+// InputLine's MathPrint exponent and fraction boxes (2026-12-06): the key handling
 // only. Drawing is checked on screen (graphite-shot); the gfx calls
 // render() needs are stubbed below so this links without the Pico SDK.
 #include <cstdio>
@@ -11,6 +11,11 @@
 namespace gfx {
 void Font::draw_char(Framebuffer&, int, int, char, Color, Color) const {}
 void Font::draw_char(Framebuffer&, int, int, char, Color) const {}
+const Font& main_font() {
+    static const uint8_t kData[2] = {8, 16};
+    static const Font font(kData);
+    return font;
+}
 const Font& small_font() {
     static const uint8_t kData[2] = {5, 8};
     static const Font font(kData);
@@ -119,6 +124,116 @@ int main() {
         check_text(in, "x^()", "then deletes inside it");
         in.on_key(key(Key::kBackspace));  // the empty box goes
         check_text(in, "x", "and the emptied box goes too");
+    }
+    // Fractions (Shift+F2 = F7): numerator, DOWN to the denominator,
+    // RIGHT out of the box.
+    {
+        ui::InputLine in(true);
+        in.on_key(key(Key::kF7));
+        check_text(in, "(()/())", "F7 inserts an empty fraction");
+        type(in, "5x+22");
+        in.on_key(key(Key::kDown));
+        type(in, "22x-3");
+        in.on_key(key(Key::kRight));
+        type(in, "+1");
+        check_text(in, "((5x+22)/(22x-3))+1", "fill top, DOWN, fill bottom, RIGHT out");
+    }
+    // RIGHT walks left side -> numerator -> denominator -> right side.
+    {
+        ui::InputLine in(true);
+        in.on_key(key(Key::kF7));
+        type(in, "1");
+        in.on_key(key(Key::kRight));  // numerator end -> denominator start
+        type(in, "2");
+        check_text(in, "((1)/(2))", "RIGHT from the numerator's end enters the denominator");
+        in.on_key(key(Key::kHome));
+        in.on_key(key(Key::kRight));  // into the numerator
+        type(in, "a");
+        check_text(in, "((a1)/(2))", "RIGHT from the left side enters the numerator");
+    }
+    // LEFT walks the reverse; UP goes back to the numerator.
+    {
+        ui::InputLine in(true);
+        in.set_text("((ab)/(cd))");
+        in.on_key(key(Key::kLeft));  // right side -> denominator end
+        type(in, "1");
+        check_text(in, "((ab)/(cd1))", "LEFT from the right side enters the denominator");
+        for (int i = 0; i < 4; ++i) {
+            in.on_key(key(Key::kLeft));  // to the start, then the numerator's end
+        }
+        type(in, "2");
+        check_text(in, "((ab2)/(cd1))", "LEFT from the denominator's start reaches the numerator");
+        for (int i = 0; i < 4; ++i) {
+            in.on_key(key(Key::kLeft));  // to the start, then the left side
+        }
+        type(in, "3");
+        check_text(in, "3((ab2)/(cd1))", "LEFT from the numerator's start leaves the box");
+        in.set_text("((a)/(b))");
+        in.on_key(key(Key::kLeft));
+        ++g_checks;
+        if (!in.in_fraction()) {
+            std::printf("FAIL: in_fraction in the denominator\n");
+            ++g_failures;
+        }
+        in.on_key(key(Key::kUp));
+        type(in, "x");
+        check_text(in, "((ax)/(b))", "UP moves to the numerator");
+    }
+    // Backspace: an empty fraction goes whole; a filled one stays.
+    {
+        ui::InputLine in(true);
+        type(in, "2");
+        in.on_key(key(Key::kF7));
+        in.on_key(key(Key::kBackspace));
+        check_text(in, "2", "backspace removes an empty fraction");
+        in.on_key(key(Key::kF7));
+        type(in, "1");
+        in.on_key(key(Key::kDown));
+        in.on_key(key(Key::kBackspace));  // denominator start -> numerator end
+        check_text(in, "2((1)/())", "backspace in an empty denominator steps back");
+        in.on_key(key(Key::kBackspace));
+        check_text(in, "2(()/())", "then deletes the numerator");
+        in.on_key(key(Key::kDown));
+        in.on_key(key(Key::kBackspace));
+        check_text(in, "2", "and an emptied fraction goes");
+    }
+    // An exponent holding "(a)/(b)" typed by hand is not a fraction box.
+    {
+        ui::InputLine in(true);
+        type(in, "x^(a)/(b)");
+        for (int i = 0; i < 7; ++i) {
+            in.on_key(key(Key::kLeft));
+        }
+        type(in, "1");
+        check_text(in, "x^(1(a)/(b))", "LEFT stops at the exponent box's start");
+    }
+    // A stacked fraction reports its height, so the screen makes room.
+    {
+        ui::InputLine in(true);
+        type(in, "x+1");
+        const int one = in.measure(gfx::main_font()).bot - in.measure(gfx::main_font()).top;
+        in.on_key(key(Key::kF7));
+        const ui::MathExtent f = in.measure(gfx::main_font());
+        in.on_key(key(Key::kF7));  // a fraction in the numerator
+        const ui::MathExtent ff = in.measure(gfx::main_font());
+        ++g_checks;
+        if (one != gfx::main_font().height() || f.bot - f.top <= 2 * one ||
+            ff.top >= f.top || ff.bot != f.bot || ff.cursor_top != ff.top) {
+            std::printf("FAIL: measured heights %d / %d..%d / %d..%d cursor %d\n", one, f.top,
+                        f.bot, ff.top, ff.bot, ff.cursor_top);
+            ++g_failures;
+        }
+        // Nested past the cap: still bounded, every key still lands.
+        for (int i = 0; i < 12; ++i) {
+            in.on_key(key(Key::kF7));
+            (void)in.measure(gfx::main_font());
+        }
+        type(in, "7");
+        ++g_checks;
+        if (std::strstr(in.text(), "((7)/())") == nullptr) {
+            std::printf("FAIL: deep nesting: %s\n", in.text());
+            ++g_failures;
+        }
     }
     // Off by default: '^' is just a character (notes, file names).
     {
