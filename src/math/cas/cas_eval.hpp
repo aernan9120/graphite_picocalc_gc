@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 #include "math/cas/expr.hpp"
@@ -17,6 +18,13 @@
 //   integ(e [,x])             indefinite integral (no +C)
 //   integ(e ,x ,lo ,hi)       definite integral (numeric value)
 //   solve(e [,x])             symbolic solve; e may be an equation (a=b)
+//   solve({e1,e2..},{x,y..})  a linear system
+//   limit(e ,x ,a [,dir])     a may be inf / -inf; dir 1 right, -1 left
+//   taylor(e ,x ,n [,a])      Taylor polynomial to order n about a (0)
+//   sum(e ,k ,lo ,hi)         hi a number, a letter or inf; also prod()
+//   partfrac(e [,x])          partial fractions
+//   comdenom(e)               over one denominator; numer(e), denom(e)
+//   e | x=3 [and y=2]         e with values put in ("with", as on a TI)
 //
 // The shape-based solve() split (P5-4): solve() with a numeric guess or bounds
 // (>= 3 args) is the numeric solver's job (math::solveexpr, D28) — this returns
@@ -38,6 +46,8 @@ struct HomeResult {
     int count = 0;                // kSolutions: number of solutions
     bool complex = false;         // kSolutions: any solution is non-real
     char var = 'x';               // the operation variable
+    char vars[8] = {};            // kSolutions of a system: vars[i] = solutions[i]
+    bool system = false;
     char op[10] = {};             // recognized op name ("diff", "solve", ...)
 };
 
@@ -45,5 +55,17 @@ struct HomeResult {
 // the returned Expr nodes are valid until the next top-level CAS operation.
 // allow_complex gates complex roots for solve() (from the number mode).
 HomeResult evaluate_home(const char* input, bool allow_complex);
+
+// A kSolutions result as text: "x = {-2,2}", or for a system "x = 2, y = 1".
+// Returns the length written (it stops short at cap - 1, NUL-terminated).
+std::size_t format_solutions(const HomeResult& r, char* buf, std::size_t cap);
+
+// Bigger workspaces, when the board has the memory (main.cpp, at boot).
+// `fast` is internal SRAM and is tried first; `big` (external PSRAM,
+// slower) is only used to retry an operation that ran `fast` out of room.
+// nullptr leaves that tier out; with neither, the CAS keeps the shared
+// 22 KB scratch region it has always used.
+void set_memory(std::uint8_t* fast, std::size_t fast_bytes, std::uint8_t* big,
+                std::size_t big_bytes);
 
 }  // namespace math::cas

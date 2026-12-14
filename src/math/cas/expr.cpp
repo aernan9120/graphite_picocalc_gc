@@ -10,16 +10,20 @@ namespace math::cas {
 ExprPool g_cas_pool;
 
 std::size_t ExprPool::capacity() const {
-    return math::scratch::kComputeBytes;
+    return region_ != nullptr ? region_bytes_ : math::scratch::kComputeBytes;
+}
+
+std::uint8_t* ExprPool::base() const {
+    return region_ != nullptr ? region_ : math::scratch::compute_region();
 }
 
 void* ExprPool::alloc_raw(std::size_t bytes, std::size_t align) {
-    std::uint8_t* region = math::scratch::compute_region();
+    std::uint8_t* region = base();
     void* cur = region + offset_;
     // The ceiling is the scratch end, not the arena end — held scratch arrays
     // are live memory. Without this the node end bumps straight through them
     // and a pass reads back overwritten Expr pointers.
-    const std::size_t limit = math::scratch::kComputeBytes - scratch_used_;
+    const std::size_t limit = capacity() - scratch_used_;
     if (offset_ > limit) {
         overflow_ = true;
         return nullptr;
@@ -38,9 +42,9 @@ Expr* ExprPool::alloc() {
 }
 
 void* ExprPool::alloc_scratch(std::size_t bytes, std::size_t align) {
-    // Grow down from the top. compute_region() is 16-byte aligned (see
+    // Grow down from the top. Both regions are 16-byte aligned (see
     // scratch.cpp), so aligning the offset aligns the address.
-    const std::size_t top = math::scratch::kComputeBytes - scratch_used_;
+    const std::size_t top = capacity() - scratch_used_;
     if (top < bytes) {
         overflow_ = true;
         return nullptr;
@@ -50,8 +54,8 @@ void* ExprPool::alloc_scratch(std::size_t bytes, std::size_t align) {
         overflow_ = true;  // the two ends would cross
         return nullptr;
     }
-    scratch_used_ = math::scratch::kComputeBytes - base;
-    return math::scratch::compute_region() + base;
+    scratch_used_ = capacity() - base;
+    return this->base() + base;
 }
 
 ScratchScope::ScratchScope() : mark_(g_cas_pool.scratch_mark()) {}
@@ -254,6 +258,83 @@ bool Expr::equals(const Expr* other) const {
         b = b->next;
     }
     return a == nullptr && b == nullptr;
+}
+
+Expr* Expr::replace(const Expr* from, const Expr* to) const {
+    if (equals(from)) {
+        return to->clone();
+    }
+    Expr* n = g_cas_pool.alloc();
+    if (n == nullptr) {
+        return nullptr;
+    }
+    *n = *this;
+    n->child = nullptr;
+    n->next = nullptr;
+    Expr** tail = &n->child;
+    for (const Expr* c = child; c != nullptr; c = c->next) {
+        Expr* cc = c->replace(from, to);
+        if (cc == nullptr) {
+            return nullptr;
+        }
+        *tail = cc;
+        cc->next = nullptr;
+        tail = &cc->next;
+    }
+    return n;
+}
+
+namespace {
+std::size_t count_nodes(const Expr* e) {
+    std::size_t n = 1;
+    for (const Expr* c = e->child; c != nullptr; c = c->next) {
+        n += count_nodes(c);
+    }
+    return n;
+}
+
+// Deep copy of e into the array at *cursor (advancing it).
+Expr* copy_into(const Expr* e, Expr** cursor) {
+    Expr* n = (*cursor)++;
+    *n = *e;
+    n->child = nullptr;
+    n->next = nullptr;
+    Expr** tail = &n->child;
+    for (const Expr* c = e->child; c != nullptr; c = c->next) {
+        Expr* cc = copy_into(c, cursor);
+        *tail = cc;
+        tail = &cc->next;
+    }
+    return n;
+}
+}  // namespace
+
+bool compact(std::size_t mark, Expr** roots, int n) {
+    std::size_t total = 0;
+    for (int i = 0; i < n; ++i) {
+        if (roots[i] != nullptr) {
+            total += count_nodes(roots[i]);
+        }
+    }
+    const std::size_t scratch = g_cas_pool.scratch_mark();
+    auto* temp = static_cast<Expr*>(g_cas_pool.alloc_scratch(total * sizeof(Expr), alignof(Expr)));
+    if (temp == nullptr && total > 0) {
+        g_cas_pool.scratch_release(scratch);
+        return false;
+    }
+    Expr* cursor = temp;
+    Expr* copies[8];
+    for (int i = 0; i < n && i < 8; ++i) {
+        copies[i] = roots[i] != nullptr ? copy_into(roots[i], &cursor) : nullptr;
+    }
+    g_cas_pool.release_nodes(mark);
+    bool ok = true;
+    for (int i = 0; i < n && i < 8; ++i) {
+        roots[i] = copies[i] != nullptr ? copies[i]->clone() : nullptr;
+        ok = ok && (copies[i] == nullptr || roots[i] != nullptr);
+    }
+    g_cas_pool.scratch_release(scratch);
+    return ok;
 }
 
 Expr* Expr::clone() const {

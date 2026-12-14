@@ -284,19 +284,7 @@ CalcStatus eval_impl(const char* expr, CalcKind* kind, double* re, double* im, c
         // eval() of a solve() call reproduces what the user would see typing
         // the same thing.
         char buf[kCalcTextMax];
-        size_t w = 0;
-        const int n = std::snprintf(buf, sizeof(buf), "%c = {", cr.var);
-        w += n > 0 ? static_cast<size_t>(n) : 0;
-        for (int i = 0; i < cr.count && w + 2 < sizeof(buf); ++i) {
-            if (i > 0) {
-                buf[w++] = ',';
-            }
-            w += math::cas::expr_to_string(cr.solutions[i], buf + w, sizeof(buf) - w);
-        }
-        if (w + 1 < sizeof(buf)) {
-            buf[w++] = '}';
-        }
-        buf[w] = 0;
+        math::cas::format_solutions(cr, buf, sizeof(buf));
         *kind = kCalcText;
         return copy_out(buf, text, text_cap, err) ? kCalcOk : kCalcFailed;
     }

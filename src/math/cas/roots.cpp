@@ -246,6 +246,113 @@ __attribute__((noinline)) bool extract_quadratic(double* a, int* n, RationalFact
     return false;
 }
 
+// Exact division of integer poly a[0..*n] by the integer poly f[0..4].
+__attribute__((noinline)) bool div_quartic(double* a, int* n, const double* f) {
+    const int d = *n;
+    double r[kRootsMaxDeg + 1];
+    double q[kRootsMaxDeg + 1];
+    for (int i = 0; i <= d; ++i) {
+        r[i] = a[i];
+    }
+    for (int i = d; i >= 4; --i) {
+        const double coef = r[i] / f[4];
+        if (!is_int(coef)) {
+            return false;
+        }
+        q[i - 4] = coef;
+        for (int k = 0; k <= 4; ++k) {
+            r[i - 4 + k] -= coef * f[k];
+            if (std::fabs(r[i - 4 + k]) > kMaxIntermediate) {
+                return false;
+            }
+        }
+    }
+    for (int i = 0; i < 4; ++i) {
+        if (r[i] != 0.0) {
+            return false;
+        }
+    }
+    for (int i = 0; i <= d; ++i) {
+        a[i] = i <= d - 4 ? q[i] : 0.0;
+    }
+    *n = d - 4;
+    return true;
+}
+
+void add_quart(RationalFactors* out, const double* f) {
+    for (int i = 0; i < out->nquart; ++i) {
+        auto& g = out->quart[i];
+        if (g.c[0] == f[0] && g.c[1] == f[1] && g.c[2] == f[2] && g.c[3] == f[3] &&
+            g.c[4] == f[4]) {
+            ++g.mult;
+            return;
+        }
+    }
+    if (out->nquart < kRootsMaxDeg / 4) {
+        auto& g = out->quart[out->nquart++];
+        for (int k = 0; k <= 4; ++k) {
+            g.c[k] = f[k];
+        }
+        g.mult = 1;
+    }
+}
+
+// A rational quartic factor of a[0..*n] (no linear or quadratic ones left):
+// every group of four roots whose monic product has real coefficients is
+// scaled by each divisor of the leading coefficient, rounded, and tried by
+// exact division. C(16,4) = 1820 groups at most.
+__attribute__((noinline)) bool extract_quartic(double* a, int* n, RationalFactors* out, cplx* z) {
+    if (real_roots_of(a, *n, z) != *n) {
+        return false;
+    }
+    const int m = *n;
+    auto near_real = [](cplx v) { return std::fabs(v.imag()) <= 1e-6 * (1.0 + std::abs(v)); };
+    for (int i = 0; i < m; ++i) {
+        for (int j = i + 1; j < m; ++j) {
+            for (int k = j + 1; k < m; ++k) {
+                for (int l = k + 1; l < m; ++l) {
+                    // Monic (x-zi)(x-zj)(x-zk)(x-zl), low-first.
+                    cplx p[5] = {1.0, 0.0, 0.0, 0.0, 0.0};
+                    int deg = 0;
+                    for (const cplx r : {z[i], z[j], z[k], z[l]}) {
+                        for (int t = deg + 1; t >= 1; --t) {
+                            p[t] = p[t - 1] - r * p[t];
+                        }
+                        p[0] = -r * p[0];
+                        ++deg;
+                    }
+                    if (!near_real(p[0]) || !near_real(p[1]) || !near_real(p[2]) ||
+                        !near_real(p[3])) {
+                        continue;
+                    }
+                    const bool found = for_each_divisor(a[m], [&](double A) {
+                        double f[5];
+                        long long g = 0;
+                        for (int t = 0; t <= 4; ++t) {
+                            const double v = A * p[t].real();
+                            f[t] = std::round(v);
+                            if (std::fabs(v - f[t]) > 1e-6 * (1.0 + std::fabs(v)) ||
+                                std::fabs(f[t]) > kMaxExactInt) {
+                                return false;
+                            }
+                            g = llgcd(g, static_cast<long long>(f[t]));
+                        }
+                        if (f[0] == 0.0 || g != 1 || !div_quartic(a, n, f)) {
+                            return false;
+                        }
+                        add_quart(out, f);
+                        return true;
+                    });
+                    if (found) {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    return false;
+}
+
 cplx horner(const cplx* a, int n, cplx x, cplx* deriv) {
     cplx p = a[n];
     cplx dp = 0.0;
@@ -390,6 +497,7 @@ void factor_rational(const double* c, int deg, RationalFactors* out) {
     out->scale = 1.0;
     out->nlin = 0;
     out->nquad = 0;
+    out->nquart = 0;
     out->rest_deg = 0;
     out->rational = false;
     for (double& v : out->rest) {
@@ -460,6 +568,8 @@ void factor_rational(const double* c, int deg, RationalFactors* out) {
     while (m >= 1 && extract_linear(a, &m, out, w->z)) {
     }
     while (m >= 4 && extract_quadratic(a, &m, out, w->z)) {
+    }
+    while (m >= 8 && extract_quartic(a, &m, out, w->z)) {
     }
     if (m == 2) {
         // No rational root, so this quadratic is irreducible over Q.

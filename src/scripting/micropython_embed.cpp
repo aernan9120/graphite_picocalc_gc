@@ -25,8 +25,12 @@ namespace {
 
 // The GC heap. Statically reserved because there is no allocator to be
 // lazy with — see the header. 8-byte aligned: MicroPython stores doubles
-// in heap blocks and MICROPY_FLOAT_IMPL_DOUBLE is set.
-alignas(8) std::uint8_t g_heap[config::kPythonHeapSize];
+// in heap blocks and MICROPY_FLOAT_IMPL_DOUBLE is set; 16 for the CAS,
+// which takes this block over when the heap moves out (move_heap()).
+alignas(16) std::uint8_t g_heap[config::kPythonHeapSize];
+std::uint8_t* g_heap_area = g_heap;
+std::size_t g_heap_bytes = sizeof(g_heap);
+bool g_ever_started = false;
 
 // How much of core 0's 4 KB stack is kept BACK from MicroPython, measured
 // down from platform::stack_top(). It has to cover two things the
@@ -309,7 +313,19 @@ int stack_room(std::size_t need) {
 }  // namespace
 
 std::size_t PythonInterpreter::heap_capacity() {
-    return sizeof(g_heap);
+    return g_heap_bytes;
+}
+
+bool PythonInterpreter::move_heap(std::uint8_t* area, std::size_t bytes, std::uint8_t** freed,
+                                  std::size_t* freed_bytes) {
+    if (g_ever_started || area == nullptr || bytes == 0 || g_heap_area != g_heap) {
+        return false;
+    }
+    g_heap_area = area;
+    g_heap_bytes = bytes;
+    *freed = g_heap;
+    *freed_bytes = sizeof(g_heap);
+    return true;
 }
 
 std::size_t PythonInterpreter::stack_limit() {
@@ -321,10 +337,11 @@ bool PythonInterpreter::init(std::size_t heap_bytes) {
     if (initialized_) {
         return true;
     }
-    if (heap_bytes == 0 || heap_bytes > sizeof(g_heap)) {
-        heap_bytes = sizeof(g_heap);
+    if (heap_bytes == 0 || heap_bytes > g_heap_bytes) {
+        heap_bytes = g_heap_bytes;
     }
-    picocalc_mp_init(g_heap, heap_bytes, platform::stack_top(), stack_limit());
+    g_ever_started = true;
+    picocalc_mp_init(g_heap_area, heap_bytes, platform::stack_top(), stack_limit());
     calc_api_set_persist_hook(&persist_state);
     calc_api_set_stack_hook(&stack_room);
     calc_api_set_key_hooks(&script_key_poll, &script_key_held);
@@ -336,7 +353,7 @@ bool PythonInterpreter::init(std::size_t heap_bytes) {
 }
 
 bool PythonInterpreter::init() {
-    return init(sizeof(g_heap));
+    return init(g_heap_bytes);
 }
 
 void PythonInterpreter::shutdown() {

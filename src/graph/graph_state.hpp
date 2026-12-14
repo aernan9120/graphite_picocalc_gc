@@ -140,7 +140,10 @@ struct GraphStateLayout {
     // (0 none, 1 above, 2 below) + spare bytes, carried in the PCG6
     // bump so Batch 4 doesn't force a second one-time reset (D38).
     uint8_t shade_mode[NY] = {};
+    // reserved_4d[kFactorRadicalsByte]: the MODE screen's Factor row (1 =
+    // RADICAL, factors with square roots); the rest stay spare.
     uint8_t reserved_4d[8] = {};
+    static constexpr int kFactorRadicalsByte = 0;
 
     TableConfig table;
 

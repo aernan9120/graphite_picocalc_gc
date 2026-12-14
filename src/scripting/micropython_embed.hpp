@@ -41,6 +41,13 @@ public:
     bool init(std::size_t heap_bytes);
     bool init();
 
+    // Put the GC heap in `area` instead (external PSRAM, when the board has
+    // it), and hand back the static SRAM block it leaves, so something
+    // faster-hungry can use it. Only before the interpreter first starts:
+    // false, and nothing moved, after that.
+    bool move_heap(std::uint8_t* area, std::size_t bytes, std::uint8_t** freed,
+                   std::size_t* freed_bytes);
+
     // Tears the runtime down. The heap bytes stay reserved (see above);
     // what this releases is the interpreter's claim on them, so the next
     // init() starts from a fully-free heap.

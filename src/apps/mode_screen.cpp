@@ -17,6 +17,7 @@ void request_exit();
 #include "ui/screen_manager.hpp"
 #include "math/format.hpp"
 #include "math/types.hpp"
+#include "math/cas/factor.hpp"
 #include "apps/graph_model.hpp"
 #include "graph/graph_state.hpp"
 
@@ -24,7 +25,7 @@ namespace apps {
 
 namespace {
 constexpr int kTopY = 40;
-constexpr int kRowH = 36;
+constexpr int kRowH = 32;
 
 // Row indices
 constexpr int kRowAngle = 0;
@@ -33,7 +34,8 @@ constexpr int kRowFixDigits = 2;
 constexpr int kRowGraphMode = 3;
 constexpr int kRowNumber = 4;
 constexpr int kRowSeqPlot = 5;  // Sequence-mode plot style (4D.7)
-constexpr int kRowReboot = 6;
+constexpr int kRowFactor = 6;   // CAS factor(): rational or with radicals
+constexpr int kRowReboot = 7;
 }  // namespace
 
 void ModeScreen::adjust(int dir) const {
@@ -71,6 +73,13 @@ void ModeScreen::adjust(int dir) const {
             graph::state().seq_style = graph::state().seq_style == 0 ? 1 : 0;
             save_graph_state();
             break;
+        case kRowFactor: {
+            const bool on = !math::cas::factor_radicals();
+            math::cas::set_factor_radicals(on);
+            graph::state().reserved_4d[graph::GraphState::kFactorRadicalsByte] = on ? 1 : 0;
+            save_graph_state();
+            break;
+        }
         case kRowNumber: {
             constexpr int kCount = 3;  // REAL, RECTANGULAR, POLAR
             int m = static_cast<int>(math::number_mode()) + dir;
@@ -146,6 +155,7 @@ void ModeScreen::render(gfx::Framebuffer& fb) {
         {"Graph mode", nullptr},
         {"Number", nullptr},
         {"Seq plot", nullptr},
+        {"Factor", nullptr},
         {"Reboot to bootloader", nullptr},
     };
 
@@ -181,8 +191,9 @@ void ModeScreen::render(gfx::Framebuffer& fb) {
         number_val = number_buf;
     }
 
-    const char* const values[kNumRows] = {angle_val,  disp_val,     fix_val,  gmode_val,
-                                          number_val, seq_plot_val, "[ENTER]"};
+    const char* factor_val = math::cas::factor_radicals() ? "RADICAL" : "RATIONAL";
+    const char* const values[kNumRows] = {angle_val,  disp_val,     fix_val,    gmode_val,
+                                          number_val, seq_plot_val, factor_val, "[ENTER]"};
 
     for (int i = 0; i < kNumRows; ++i) {
         const int y = kTopY + i * kRowH;

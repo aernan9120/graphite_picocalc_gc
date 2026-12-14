@@ -18,6 +18,7 @@
 #include <cstring>
 #include <vector>
 
+#include "apps/extra_memory.hpp"
 #include "config.hpp"
 #include "platform/app_registry.hpp"
 #include "platform/keyboard.hpp"
@@ -203,6 +204,7 @@ int main(int argc, char** argv) {
     }
 
     const platform::InitStatus status = platform::init();
+    (void)apps::use_extra_memory();  // GRAPHITE_HOST_XIP_PSRAM=1 to have some
 
     // Launched on the board so core 1 can DMA strips; a no-op here, and
     // kept because the call is part of the sequence rather than because

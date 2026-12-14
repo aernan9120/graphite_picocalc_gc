@@ -6,6 +6,7 @@
 #include "platform/storage.hpp"
 #include "math/format.hpp"
 #include "math/types.hpp"
+#include "math/cas/factor.hpp"
 
 namespace apps {
 
@@ -143,6 +144,8 @@ void load_graph_state() {
         math::set_display_mode(graph::state().display);
         math::set_fix_digits(graph::state().fix_digits);
         math::set_number_mode(graph::state().number);
+        math::cas::set_factor_radicals(
+            graph::state().reserved_4d[graph::GraphState::kFactorRadicalsByte] != 0);
         return;
     }
     // No (or stale) unified image: migrate Phase 1 files and write the

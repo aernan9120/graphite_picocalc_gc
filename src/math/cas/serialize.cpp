@@ -18,10 +18,21 @@ constexpr int kPrecUnary = 3;
 constexpr int kPrecPow = 4;
 constexpr int kPrecAtom = 5;
 
+// b^-k with k a positive whole number, written as 1 / b^k.
+bool is_reciprocal(const Expr* e) {
+    if (!e->is_pow() || !e->child->next->is_num()) {
+        return false;
+    }
+    const double k = -e->child->next->num_val;
+    return k > 0.0 && k == std::floor(k) && !e->child->is_num();
+}
+
 // Largest denominator we'll recognize when rendering a double coefficient as
 // an exact fraction (integrate/simplify produce 1/3, 1/4, 3/2, ... as
-// doubles). Above this a value is shown as a plain decimal.
-constexpr long kMaxDen = 10000;
+// doubles). Above this a value is shown as a plain decimal. 4e6 covers
+// 1/10! (taylor's x^9/362880); a typed decimal's own denominator (10^k) only
+// gets that far with seven decimals, where the fraction reads no worse.
+constexpr long kMaxDen = 4000000;
 
 // A non-integer value with a tight rational form p/q (q > 1); p carries the
 // sign. False for integers and for values with no small-denominator fraction.
@@ -29,7 +40,13 @@ bool rational_parts(double v, long* p, long* q) {
     if (v == std::floor(v)) {
         return false;
     }
-    return math::frac::decimal_to_fraction(v, kMaxDen, p, q) && *q != 1;
+    if (!math::frac::decimal_to_fraction(v, kMaxDen, p, q) || *q == 1) {
+        return false;
+    }
+    // Large denominators only when exact to the last bit or two: 1/362880
+    // is, 1.148698355 (a rounded root) is merely near 1539605/1340304.
+    return *q <= 10000 ||
+           std::fabs(v - static_cast<double>(*p) / static_cast<double>(*q)) <= 4e-16 * std::fabs(v);
 }
 
 struct Out {
@@ -60,7 +77,7 @@ int precedence(const Expr* e) {
         case ExprType::kNeg:
             return kPrecUnary;
         case ExprType::kPow:
-            return kPrecPow;
+            return is_reciprocal(e) ? kPrecMul : kPrecPow;
         case ExprType::kNum: {
             if (e->num_val < 0.0) {
                 return kPrecUnary;
@@ -220,6 +237,11 @@ void write_mul(Out& o, const Expr* e, bool negate) {
             o.put_char('(');
         }
         bool dfirst = true;
+        // The number first: 9 / (4*(x - 2)), not 9 / ((x - 2)*4).
+        if (frac_coeff != nullptr && cq != 1) {
+            put_number(o, static_cast<double>(cq));
+            dfirst = false;
+        }
         for (const Expr* c = e->child; c != nullptr; c = c->next) {
             double exp = 0.0;
             const Expr* denom = neg_pow_base(c, &exp);
@@ -239,12 +261,6 @@ void write_mul(Out& o, const Expr* e, bool negate) {
                 put_number(o, -exp);
             }
             dfirst = false;
-        }
-        if (frac_coeff != nullptr && cq != 1) {
-            if (!dfirst) {
-                o.put_char('*');
-            }
-            put_number(o, static_cast<double>(cq));
         }
         if (paren) {
             o.put_char(')');
@@ -297,6 +313,19 @@ void write_body(Out& o, const Expr* e) {
             write(o, e->child->next, kPrecAdd);
             break;
         case ExprType::kPow:
+            if (is_reciprocal(e)) {
+                // b^-k alone reads as a fraction: 1 / x^2, 1 / (x + 1).
+                const double k = -e->child->next->num_val;
+                o.put("1 / ");
+                if (k == 1.0) {
+                    write(o, e->child, kPrecUnary);
+                } else {
+                    write(o, e->child, kPrecAtom);
+                    o.put_char('^');
+                    put_number(o, k);
+                }
+                break;
+            }
             write(o, e->child, kPrecAtom);
             o.put_char('^');
             write(o, e->child->next, kPrecUnary);

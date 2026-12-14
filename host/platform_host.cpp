@@ -8,6 +8,7 @@
 // files are where that is literally true -- read them before trusting a
 // host result about power, faults or stack depth.
 
+#include <cstdlib>
 #include <sys/resource.h>
 
 #include <chrono>
@@ -20,6 +21,7 @@
 #include "platform/power.hpp"
 #include "platform/psram.hpp"
 #include "platform/storage.hpp"
+#include "platform/xip_psram.hpp"
 #include "platform/system.hpp"
 
 namespace host {
@@ -245,3 +247,36 @@ InitStatus init() {
 }
 
 }  // namespace platform
+
+// ---- xip_psram ----
+//
+// No board, no chip: absent, as on a Pico 2. GRAPHITE_HOST_XIP_PSRAM=1
+// stands in an 8 MB heap block so the with-PSRAM paths run here too.
+namespace platform::xip_psram {
+
+namespace {
+std::uint8_t* g_base = nullptr;
+std::size_t g_size = 0;
+}  // namespace
+
+std::size_t init() {
+    const char* on = std::getenv("GRAPHITE_HOST_XIP_PSRAM");
+    if (on != nullptr && on[0] == '1' && g_base == nullptr) {
+        g_size = 8u << 20;
+        g_base = static_cast<std::uint8_t*>(std::aligned_alloc(16, g_size));
+        if (g_base == nullptr) {
+            g_size = 0;
+        }
+    }
+    return g_size;
+}
+
+std::uint8_t* base() {
+    return g_base;
+}
+
+std::size_t size() {
+    return g_size;
+}
+
+}  // namespace platform::xip_psram

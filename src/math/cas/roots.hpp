@@ -17,11 +17,13 @@
 //   4. Rational quadratic factors (degree >= 4 remainders, e.g.
 //      x^4+5x^2+4 = (x^2+1)(x^2+4)): pair up numeric roots, round the
 //      pair's quadratic to integers, and confirm by exact division.
-//   5. Whatever is left has no rational linear or quadratic factor; its
+//   4b. Rational quartic factors, the same way from groups of four roots,
+//      for remainders of degree >= 8 (x^10-1 has two: x^4 +- x^3 + x^2 +- x + 1).
+//   5. Whatever is left has no rational factor of degree 1, 2 or 4; its
 //      roots are found numerically (Aberth-Ehrlich, then Newton-polished).
 namespace math::cas {
 
-constexpr int kRootsMaxDeg = 8;
+constexpr int kRootsMaxDeg = 16;
 
 using cplx = std::complex<double>;
 
@@ -46,6 +48,13 @@ struct RationalFactors {
     };
     Quad quad[kRootsMaxDeg / 2];
     int nquad = 0;
+
+    struct Quart {  // c[4]*var^4 + ... + c[0], c[4] > 0, no smaller factor
+        double c[5];
+        int mult;
+    };
+    Quart quart[kRootsMaxDeg / 4];
+    int nquart = 0;
 
     // Remaining factor, low-first, degree rest_deg (0 means the constant 1).
     // Integer coefficients when `rational` is true, else the scaled input.

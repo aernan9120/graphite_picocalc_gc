@@ -78,6 +78,10 @@ struct Expr {
     // Deep clone into the current pool (nullptr on exhaustion).
     Expr* clone() const;
 
+    // A clone with every occurrence of `from` (structurally equal) replaced
+    // by a clone of `to`: x -> 3, or sin(x) -> t for a substitution.
+    Expr* replace(const Expr* from, const Expr* to) const;
+
     // Number of direct children (n-ary chain length).
     int child_count() const;
 };
@@ -119,6 +123,14 @@ public:
     std::size_t scratch_mark() const { return scratch_used_; }
     void scratch_release(std::size_t mark) { scratch_used_ = mark; }
 
+    // The node end's position: compact() releases everything above it.
+    std::size_t node_mark() const { return offset_; }
+    void release_nodes(std::size_t mark) {
+        if (mark < offset_) {
+            offset_ = mark;
+        }
+    }
+
     // Both ends together — what near_capacity() judges.
     std::size_t used() const { return offset_ + scratch_used_; }
     std::size_t capacity() const;
@@ -130,11 +142,28 @@ public:
     // from a converged answer.
     bool overflowed() const { return overflow_; }
 
+    // Move the arena to a bigger region — external PSRAM, when the board
+    // has it (platform/xip_psram.hpp). nullptr goes back to the shared
+    // scratch kCompute region. Only between top-level operations: it
+    // resets the pool.
+    void set_region(std::uint8_t* region, std::size_t bytes) {
+        region_ = region;
+        region_bytes_ = region != nullptr ? bytes : 0;
+        reset();
+    }
+
     // At or past the spec's 80% abort threshold. Node-multiplying passes
     // check this and give up early rather than grinding the pool to nothing.
     bool near_capacity() const { return used() * 5 >= capacity() * 4; }
 
+    // A pass that gives up at near_capacity() says so: the result is then
+    // "Too complex", and a caller with more memory can retry (cas_eval).
+    void mark_full() { overflow_ = true; }
+
 private:
+    std::uint8_t* base() const;
+    std::uint8_t* region_ = nullptr;  // nullptr: math::scratch's kCompute
+    std::size_t region_bytes_ = 0;
     std::size_t offset_ = 0;        // node end, grows up
     std::size_t scratch_used_ = 0;  // scratch end, grows down from the top
     bool overflow_ = false;
@@ -160,5 +189,13 @@ private:
 };
 
 extern ExprPool g_cas_pool;
+
+// Reclaim the garbage a multi-round pass leaves (taylor differentiating
+// again and again): every node allocated since `mark` is released except
+// the trees roots[0..n), which are copied back down and updated in place.
+// Nothing else allocated after the mark may still be in use, and no
+// ScratchScope may be open. False (pool unchanged) when there is not room
+// for the temporary copy.
+bool compact(std::size_t mark, Expr** roots, int n);
 
 }  // namespace math::cas

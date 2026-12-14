@@ -22,6 +22,22 @@ namespace math::cas {
 // on error; when `error` is non-null it receives a static message. Does NOT
 // reset the pool — the caller owns pool lifetime (reset before a top-level
 // operation).
-Expr* parse_expr(const char* input, const char** error = nullptr);
+//
+// `depth` is the nesting already used by an enclosing parse: a command
+// inside an expression (see set_command_hook) parses its own arguments as
+// part of the outer expression's nesting budget.
+Expr* parse_expr(const char* input, const char** error = nullptr, int depth = 0);
+
+// A CAS command used inside an expression — expand(diff(x^3)*x),
+// simplify(diff(diff(f))). The parser cannot run commands itself (they live
+// above it, in cas_eval), so it hands the command's name and the raw text
+// between its parentheses to this hook and splices in the Expr it returns.
+// Without a hook a command name is an error, never letters (d*i*f*f).
+using CommandHook = Expr* (*)(const char* name, const char* inner, int depth,
+                              const char** error);
+void set_command_hook(CommandHook hook);
+
+// The command names (also the ones cas_eval dispatches at the top level).
+bool is_command_name(const char* name, std::size_t len);
 
 }  // namespace math::cas

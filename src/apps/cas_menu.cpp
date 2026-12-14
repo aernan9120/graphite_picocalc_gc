@@ -12,7 +12,7 @@ namespace apps {
 namespace {
 
 constexpr int kTopY = 44;
-constexpr int kRowH = 28;
+constexpr int kRowH = 25;
 constexpr int kSoftkeyY = 300;
 
 struct CasOp {
@@ -20,12 +20,17 @@ struct CasOp {
     const char* opener;  // text inserted into the input line
 };
 
-// The six CAS operations (spec §10). Selecting one inserts its call opener;
-// the inline-CAS path (4D.21) evaluates it on Enter.
+// The CAS operations (spec §10, plus limit/taylor/sum/partfrac). Selecting
+// one inserts its call opener; the inline-CAS path (4D.21) evaluates it on
+// Enter. Keys 1-9, then 0 for the tenth. comdenom, numer, denom, prod and
+// the | operator are typed.
 constexpr CasOp kOps[] = {
-    {"Simplify", "simplify("}, {"Expand", "expand("},  {"Factor", "factor("},
-    {"d/dx", "diff("},         {"Integral", "integ("}, {"Solve", "solve("},
+    {"Simplify", "simplify("}, {"Expand", "expand("},         {"Factor", "factor("},
+    {"d/dx", "diff("},         {"Integral", "integ("},        {"Solve", "solve("},
+    {"Limit", "limit("},       {"Taylor series", "taylor("},  {"Sum", "sum("},
+    {"Partial fractions", "partfrac("},
 };
+static_assert(sizeof(kOps) / sizeof(kOps[0]) <= 10, "keys 1-9 and 0 only");
 constexpr int kOpCount = static_cast<int>(sizeof(kOps) / sizeof(kOps[0]));
 
 }  // namespace
@@ -60,8 +65,12 @@ bool CasMenuScreen::on_key(const platform::KeyEvent& ev) {
             ui::screen_manager().pop();
             return true;
         default:
-            if (ev.ch >= '1' && ev.ch <= '0' + kOpCount) {
+            if (ev.ch >= '1' && ev.ch <= '9' && ev.ch - '1' < kOpCount) {
                 select(ev.ch - '1');
+                return true;
+            }
+            if (ev.ch == '0' && kOpCount == 10) {
+                select(9);
                 return true;
             }
             return false;
@@ -82,12 +91,12 @@ void CasMenuScreen::render(gfx::Framebuffer& fb) {
                          platform::Color::from_rgb(0, 0, 60));
         }
         char line[32];
-        std::snprintf(line, sizeof(line), "%d: %s", i + 1, kOps[i].label);
+        std::snprintf(line, sizeof(line), "%d: %s", (i + 1) % 10, kOps[i].label);
         font.draw_string(fb, 24, y, line, i == sel_ ? kWhite : kGrayLine);
     }
 
     fb.fill_rect(0, kSoftkeyY, platform::kScreenW, 20, platform::Color::from_rgb(30, 30, 30));
-    font.draw_string(fb, 2, kSoftkeyY + 4, "1-6/ENTER:INSERT ESC:BACK", kGrayLine);
+    font.draw_string(fb, 2, kSoftkeyY + 4, "0-9/ENTER:INSERT ESC:BACK", kGrayLine);
 }
 
 CasMenuScreen& cas_menu() {

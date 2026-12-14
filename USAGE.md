@@ -98,8 +98,10 @@ fraction (denominators up to 10000).
 
 Angle (RADIAN / DEGREE), display format (FLOAT / FIX / SCI / ENG) and fix
 digits, **graph mode** (FUNC / PARAM / POLAR / SEQ), **number mode**
-(REAL / `a+bi` / `r∠θ`), brightness, and reboot to the USB bootloader for
-flashing.
+(REAL / `a+bi` / `r∠θ`), seq plot style, **factor** (RATIONAL / RADICAL:
+RADICAL lets `factor` split with square roots, `x^2-2` → `(x + sqrt(2))*(x -
+sqrt(2))`, and with `a+bi` on, into complex factors too), brightness, and
+reboot to the USB bootloader for flashing.
 
 `LEFT`/`RIGHT` change a value; `ENTER` selects, and activates the reboot row.
 
@@ -229,6 +231,24 @@ than `NaN`; `a+bi` and `r∠θ` display the complex value in that form.
 
 `simplify`, `expand`, `factor`, `diff`, `integ` and `solve` are also ordinary
 functions you can call inline — `diff(x^2, x)` works without opening a menu.
+Commands nest: `expand(diff(x^3 sin(x)))`.
+
+| Command | Example | Result |
+|---|---|---|
+| `limit(f, x, a[, dir])` | `limit(sin(x)/x, x, 0)`; `a` may be `inf` or `-inf`, `dir` 1 or -1 for one side | `1` |
+| `taylor(f, x, n[, a])` | `taylor(e^x, x, 3)` (order up to 12) | `x^3 / 6 + x^2 / 2 + x + 1` |
+| `sum(f, k, lo, hi)` | `sum(k^2, k, 1, n)`; `hi` may be `inf` | `n*(n + 1)*(2*n + 1) / 6` |
+| `prod(f, k, lo, hi)` | `prod(k, k, 1, 5)` (number bounds) | `120` |
+| `partfrac(f[, x])` | `partfrac((x+3)/(x^2-1))` | `2 / (x - 1) - 1 / (x + 1)` |
+| `comdenom(f)` | `comdenom(a/b+c/d)` | `(a*d + b*c) / (b*d)` |
+| `numer(f)`, `denom(f)` | `denom(1/x+1/y)` | `x*y` |
+| `integ(f, x, a, b)` | `integ(x^2, x, 0, 1)` | `1/3` |
+| `f \| x=a and y=b` | `x^2+1 \| x=3` | `10` |
+| `solve({eq1, eq2}[, {x, y}])` | `solve({x+y=3, x-y=1})` (linear, up to 6) | `x = 2, y = 1` |
+
+`sum(L1)` with one argument is still the list sum. `factor` handles several
+letters (`factor(x^2-y^2)`), and `solve` handles `e^x=5`, `sin(x)=1/2` and
+literal coefficients (`solve(x^2+b*x+c=0, x)`).
 
 ## Apps (`F6`, or `apps`)
 

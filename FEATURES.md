@@ -82,7 +82,31 @@ Everything below is implemented and hardware-verified on both the Pico 1 H
 
 `simplify`, `expand`, `factor`, `diff`, `solve` (complex-aware), and a bounded
 form of symbolic `integ`. Reachable inline from the home screen as ordinary
-function calls, or via the `F6` CAS menu / typed `cas` command.
+function calls, or via the `F6` CAS menu / typed `cas` command. Commands nest
+inside each other.
+
+- **`solve`** — polynomials up to degree 16, literal coefficients
+  (`x^2+b*x+c=0`), and equations it can invert: `e^x=5`, `sin(x)=1/2` (both
+  solutions), `ln`, `sqrt`, `abs`. Linear systems of up to 6 equations:
+  `solve({x+y=3,x-y=1})` shows `x = 2, y = 1`.
+- **`simplify`** — cancels common factors, combines fractions, knows
+  `sin²+cos²=1`, `sqrt(x^2)=abs(x)`, `ln(e)=1` and exact trig at multiples of
+  π/6 and π/4.
+- **`factor`** — several letters (`x^2-y^2`, `6x^2*y-9x*y^2`), quartic
+  factors, and a MODE **Factor** setting: RATIONAL (default) or RADICAL,
+  which splits `x^2-2` into `(x + sqrt(2))*(x - sqrt(2))` (and into complex
+  factors in `a+bi` mode).
+- **`integ`** — repeated integration by parts, powers of sin/cos,
+  substitution, partial fractions and `atan`/`asin` forms; definite with
+  `integ(f, x, a, b)`.
+- **`limit(f, x, a[, dir])`** — L'Hôpital, `inf`/`-inf`, one-sided.
+- **`taylor(f, x, n[, a])`** — up to order 12.
+- **`sum` / `prod(f, k, lo, hi)`** — closed forms for powers and geometric
+  series, infinite sums (`pi^2 / 6`, `ln(2)`), "Diverges" when they do.
+- **`partfrac`, `comdenom`, `numer`, `denom`**, and **`|`** for
+  substitution: `x*y | x=2 and y=5`.
+- On boards with QSPI PSRAM, anything too big for the 22 KB SRAM pool is
+  retried in PSRAM, and answers up to 4 KB long are kept.
 
 The integrator's limit is differential algebra, not the hardware —
 [docs/references/risch-algorithm.md](docs/references/risch-algorithm.md)

@@ -7,11 +7,18 @@ namespace math::cas {
 
 namespace {
 
-constexpr int kMaxOperands = 64;  // cap on n-ary width handled in one node
+// Cap on the n-ary width handled in one node: 64 terms in the shared 22 KB
+// region, more as the pool grows (external PSRAM), up to 2048. A node wider
+// than this is not left half-combined (x^5*x*x): the pass reports the pool
+// full, so the answer is "Too complex", or is retried with more room.
+int operand_cap() {
+    const std::size_t cap = g_cas_pool.capacity() / 352;
+    return cap < 64 ? 64 : cap > 2048 ? 2048 : static_cast<int>(cap);
+}
 constexpr int kMaxPasses = 50;    // fixed-point cap (spec §13 Risk 1)
 
 // Per-invocation working arrays for the two n-ary passes. These live in the
-// pool's LIFO scratch end, not on the stack (D45): at kMaxOperands = 64 they
+// pool's LIFO scratch end, not on the stack (D45): at 64 operands they
 // are ~1.2 KB each, and simplify_sum/simplify_product nest once per level of
 // ADD-inside-POW-inside-ADD, so stack-local copies walked core 0's stack off
 // its 4 KB and into core 1's — silently, since core 1's display loop only
@@ -25,16 +32,48 @@ constexpr int kMaxPasses = 50;    // fixed-point cap (spec §13 Risk 1)
 // never inserted), and it keeps ~260 B per nesting level out of an arena that
 // (x+1)^10 already fills to ~76%.
 struct ProductScratch {
-    Expr* bases[kMaxOperands];
-    double exps[kMaxOperands];
-    Expr* factors[kMaxOperands + 1];  // +1: the coefficient can be prepended
+    int cap;
+    Expr** bases;     // [cap]
+    double* exps;     // [cap]
+    Expr** factors;   // [cap + 1]: the coefficient can be prepended
 };
 
 struct SumScratch {
-    Expr* rests[kMaxOperands + 1];  // +1: the constant term can be appended
-    double coeffs[kMaxOperands];
-    Expr* term_factors[kMaxOperands];  // split_term's, live only within a call
+    int cap;
+    Expr** rests;         // [cap + 1]: the constant term can be appended
+    double* coeffs;       // [cap]
+    Expr** term_factors;  // [cap]: split_term's, live only within a call
 };
+
+template <typename T>
+T* scratch_array(ScratchScope& scope, int n) {
+    return static_cast<T*>(scope.alloc(sizeof(T) * static_cast<std::size_t>(n), alignof(T)));
+}
+
+ProductScratch* alloc_product_scratch(ScratchScope& scope) {
+    auto* s = scratch_array<ProductScratch>(scope, 1);
+    if (s == nullptr) {
+        return nullptr;
+    }
+    s->cap = operand_cap();
+    s->bases = scratch_array<Expr*>(scope, s->cap);
+    s->exps = scratch_array<double>(scope, s->cap);
+    s->factors = scratch_array<Expr*>(scope, s->cap + 1);
+    return s->bases != nullptr && s->exps != nullptr && s->factors != nullptr ? s : nullptr;
+}
+
+SumScratch* alloc_sum_scratch(ScratchScope& scope) {
+    auto* s = scratch_array<SumScratch>(scope, 1);
+    if (s == nullptr) {
+        return nullptr;
+    }
+    s->cap = operand_cap();
+    s->rests = scratch_array<Expr*>(scope, s->cap + 1);
+    s->coeffs = scratch_array<double>(scope, s->cap);
+    s->term_factors = scratch_array<Expr*>(scope, s->cap);
+    return s->rests != nullptr && s->coeffs != nullptr && s->term_factors != nullptr ? s
+                                                                                     : nullptr;
+}
 
 // Nesting cap for the two heavy passes. The arena bounds depth on its own
 // (scratch meets nodes and fails cleanly), but that bound is ~17 levels,
@@ -228,7 +267,93 @@ Expr* make_sum(Expr** terms, int n) {
 
 // ---- Function constant folding (exact values only) -------------------------
 
+// sin, cos or tan of m*pi, when that is one of the exact textbook values
+// (m a multiple of 1/6 or 1/4): 0, 1/2, sqrt(2)/2, sqrt(3)/2, 1, sqrt(3)...
+Expr* exact_trig(const char* name, double m) {
+    const double t = m * 12.0;
+    if (t != std::floor(t) || std::fabs(t) > 1e6) {
+        return nullptr;
+    }
+    const long ti = ((static_cast<long>(t) % 24) + 24) % 24;
+    if (ti % 2 != 0 && ti % 3 != 0) {
+        return nullptr;
+    }
+    const double angle = ti * 3.14159265358979323846 / 12.0;
+    const double s = std::sin(angle);
+    const double c = std::cos(angle);
+    double v = 0.0;
+    if (std::strcmp(name, "sin") == 0) {
+        v = s;
+    } else if (std::strcmp(name, "cos") == 0) {
+        v = c;
+    } else if (std::strcmp(name, "tan") == 0) {
+        if (std::fabs(c) < 1e-12) {
+            return nullptr;  // undefined
+        }
+        v = s / c;
+    } else {
+        return nullptr;
+    }
+    const double a = std::fabs(v);
+    const double sign = v < 0.0 ? -1.0 : 1.0;
+    auto near = [&](double x) { return std::fabs(a - x) < 1e-12; };
+    if (near(0.0)) {
+        return Expr::num(0.0);
+    }
+    if (near(1.0) || near(0.5)) {
+        return Expr::num(sign * (near(1.0) ? 1.0 : 0.5));
+    }
+    const double k2 = std::sqrt(2.0) / 2.0;
+    const double k3 = std::sqrt(3.0) / 2.0;
+    if (near(k2) || near(k3)) {
+        return Expr::mul(Expr::num(sign * 0.5), Expr::func("sqrt", Expr::num(near(k2) ? 2.0 : 3.0)));
+    }
+    if (near(std::sqrt(3.0))) {
+        return Expr::mul(Expr::num(sign), Expr::func("sqrt", Expr::num(3.0)));
+    }
+    if (near(std::sqrt(3.0) / 3.0)) {
+        return Expr::mul(Expr::num(sign / 3.0), Expr::func("sqrt", Expr::num(3.0)));
+    }
+    return nullptr;
+}
+
 Expr* fold_func(const char* name, Expr* arg) {
+    // Trig at a multiple of pi: cos(pi) = -1, sin(pi/6) = 1/2.
+    {
+        double m = 0.0;
+        bool pi_multiple = false;
+        auto is_pi = [](const Expr* x) {
+            return x->is_func() && x->child == nullptr && std::strcmp(x->func_name, "pi") == 0;
+        };
+        if (is_pi(arg)) {
+            m = 1.0;
+            pi_multiple = true;
+        } else if (arg->is_mul() && arg->child_count() == 2 && arg->child->is_num() &&
+                   is_pi(arg->child->next)) {
+            m = arg->child->num_val;
+            pi_multiple = true;
+        }
+        if (pi_multiple) {
+            if (Expr* v = exact_trig(name, m)) {
+                return v;
+            }
+        }
+    }
+    // sqrt(u^2) = |u|.
+    if (std::strcmp(name, "sqrt") == 0 && arg->is_pow() && arg->child->next->is_num() &&
+        arg->child->next->num_val == 2.0) {
+        return Expr::func("abs", arg->child->clone());
+    }
+    // `e` is Euler's number, as on the home screen: ln(e) = 1, ln(e^u) = u.
+    // (The power rule leaves ln(e) behind for every e^u it differentiates.)
+    if (std::strcmp(name, "ln") == 0) {
+        if (arg->is_var() && arg->var_name == 'e') {
+            return Expr::num(1.0);
+        }
+        if (arg->is_pow() && arg->child->is_var() && arg->child->var_name == 'e') {
+            return arg->child->next->clone();
+        }
+    }
     if (!arg->is_num()) {
         return nullptr;
     }
@@ -326,7 +451,7 @@ Expr* simplify_pow(Expr* base, Expr* exp) {
 
 // Classify one already-simplified factor into the coefficient or a
 // base/exponent slot (combining like bases). Returns false on overflow.
-bool add_factor(Expr* f, double* coeff, Expr** bases, double* exps, int* nb) {
+bool add_factor(Expr* f, double* coeff, Expr** bases, double* exps, int* nb, int cap) {
     if (f->is_num()) {
         *coeff *= f->num_val;
         return true;
@@ -343,7 +468,7 @@ bool add_factor(Expr* f, double* coeff, Expr** bases, double* exps, int* nb) {
             return true;
         }
     }
-    if (*nb >= kMaxOperands) {
+    if (*nb >= cap) {
         return false;
     }
     bases[*nb] = base;
@@ -355,8 +480,7 @@ bool add_factor(Expr* f, double* coeff, Expr** bases, double* exps, int* nb) {
 Expr* simplify_product(const Expr* e) {
     const DepthGuard depth;
     ScratchScope scope;
-    auto* s =
-        static_cast<ProductScratch*>(scope.alloc(sizeof(ProductScratch), alignof(ProductScratch)));
+    ProductScratch* s = alloc_product_scratch(scope);
     if (!depth.ok || s == nullptr) {
         return nullptr;  // too deep, or the arena's two ends met
     }
@@ -374,13 +498,15 @@ Expr* simplify_product(const Expr* e) {
         if (sc->is_mul()) {
             for (Expr* f = sc->child; f != nullptr;) {
                 Expr* nx = f->next;
-                if (!add_factor(f, &coeff, bases, exps, &nb)) {
-                    return e->clone();
+                if (!add_factor(f, &coeff, bases, exps, &nb, s->cap)) {
+                    g_cas_pool.mark_full();  // too wide: never half-combined
+                    return nullptr;
                 }
                 f = nx;
             }
-        } else if (!add_factor(sc, &coeff, bases, exps, &nb)) {
-            return e->clone();
+        } else if (!add_factor(sc, &coeff, bases, exps, &nb, s->cap)) {
+            g_cas_pool.mark_full();
+            return nullptr;
         }
     }
 
@@ -434,9 +560,9 @@ Expr* simplify_product(const Expr* e) {
 
 // Split a term into a numeric coefficient and its (canonical) non-numeric
 // "rest". rest == nullptr means the term was a pure number.
-// `factors` is caller-supplied scratch (kMaxOperands wide). split_term never
+// `factors` is caller-supplied scratch (`cap` wide). split_term never
 // re-enters itself, so one buffer per simplify_sum call is enough.
-void split_term(Expr* t, double* coeff, Expr** rest, Expr** factors) {
+void split_term(Expr* t, double* coeff, Expr** rest, Expr** factors, int cap) {
     if (t->is_num()) {
         *coeff = t->num_val;
         *rest = nullptr;
@@ -445,7 +571,7 @@ void split_term(Expr* t, double* coeff, Expr** rest, Expr** factors) {
     if (t->is_mul() && t->child->is_num()) {
         *coeff = t->child->num_val;
         int nf = 0;
-        for (const Expr* c = t->child->next; c != nullptr && nf < kMaxOperands; c = c->next) {
+        for (const Expr* c = t->child->next; c != nullptr && nf < cap; c = c->next) {
             factors[nf++] = c->clone();
         }
         *rest = make_product(factors, nf);
@@ -460,7 +586,7 @@ bool add_summand(Expr* t, double* constant, SumScratch* s, int* nt) {
     double* coeffs = s->coeffs;
     double c = 0.0;
     Expr* rest = nullptr;
-    split_term(t, &c, &rest, s->term_factors);
+    split_term(t, &c, &rest, s->term_factors, s->cap);
     if (rest == nullptr) {
         *constant += c;
         return true;
@@ -471,7 +597,7 @@ bool add_summand(Expr* t, double* constant, SumScratch* s, int* nt) {
             return true;
         }
     }
-    if (*nt >= kMaxOperands) {
+    if (*nt >= s->cap) {
         return false;
     }
     rests[*nt] = rest;
@@ -483,7 +609,7 @@ bool add_summand(Expr* t, double* constant, SumScratch* s, int* nt) {
 Expr* simplify_sum(const Expr* e) {
     const DepthGuard depth;
     ScratchScope scope;
-    auto* s = static_cast<SumScratch*>(scope.alloc(sizeof(SumScratch), alignof(SumScratch)));
+    SumScratch* s = alloc_sum_scratch(scope);
     if (!depth.ok || s == nullptr) {
         return nullptr;  // too deep, or the arena's two ends met
     }
@@ -502,12 +628,34 @@ Expr* simplify_sum(const Expr* e) {
             for (Expr* t = sc->child; t != nullptr;) {
                 Expr* nx = t->next;
                 if (!add_summand(t, &constant, s, &nt)) {
-                    return e->clone();
+                    g_cas_pool.mark_full();  // too wide: never half-combined
+                    return nullptr;
                 }
                 t = nx;
             }
         } else if (!add_summand(sc, &constant, s, &nt)) {
-            return e->clone();
+            g_cas_pool.mark_full();
+            return nullptr;
+        }
+    }
+
+    // a*sin(u)^2 + b*cos(u)^2 = b + (a-b)*sin(u)^2: the Pythagorean identity.
+    auto trig_sq = [](const Expr* r, const char* fn) {
+        return r->is_pow() && r->child->next->is_num() && r->child->next->num_val == 2.0 &&
+               r->child->is_func() && std::strcmp(r->child->func_name, fn) == 0;
+    };
+    for (int i = 0; i < nt; ++i) {
+        if (coeffs[i] == 0.0 || !trig_sq(rests[i], "cos")) {
+            continue;
+        }
+        for (int j = 0; j < nt; ++j) {
+            if (coeffs[j] != 0.0 && trig_sq(rests[j], "sin") &&
+                rests[j]->child->child->equals(rests[i]->child->child)) {
+                constant += coeffs[i];
+                coeffs[j] -= coeffs[i];
+                coeffs[i] = 0.0;
+                break;
+            }
         }
     }
 
@@ -594,6 +742,46 @@ Expr* simplify(const Expr* expr) {
         cur = next;
     }
     return cur;
+}
+
+Expr* spread_numbers(Expr* e) {
+    if (e == nullptr) {
+        return e;
+    }
+    auto scaled_sum = [](const Expr* t) -> const Expr* {
+        return t->is_mul() && t->child_count() == 2 && t->child->is_num() && t->child->next->is_add()
+                   ? t->child
+                   : nullptr;
+    };
+    if (!e->is_add()) {
+        const Expr* c = scaled_sum(e);
+        if (c == nullptr) {
+            return e;
+        }
+        Expr* out = nullptr;
+        for (const Expr* u = c->next->child; u != nullptr; u = u->next) {
+            Expr* p = Expr::mul(Expr::num(c->num_val), u->clone());
+            out = out == nullptr ? p : Expr::add(out, p);
+        }
+        Expr* r = out == nullptr ? nullptr : simplify(out);
+        return r != nullptr ? r : e;
+    }
+    Expr* out = nullptr;
+    bool changed = false;
+    for (const Expr* t = e->child; t != nullptr; t = t->next) {
+        const Expr* c = scaled_sum(t);
+        if (c != nullptr) {
+            for (const Expr* u = c->next->child; u != nullptr; u = u->next) {
+                Expr* p = Expr::mul(Expr::num(c->num_val), u->clone());
+                out = out == nullptr ? p : Expr::add(out, p);
+            }
+            changed = true;
+        } else {
+            out = out == nullptr ? t->clone() : Expr::add(out, t->clone());
+        }
+    }
+    Expr* r = changed && out != nullptr ? simplify(out) : nullptr;
+    return r != nullptr ? r : e;
 }
 
 }  // namespace math::cas

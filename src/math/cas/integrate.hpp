@@ -24,4 +24,8 @@ struct DefIntResult {
 // numeric quadrature.
 DefIntResult definite_integrate(const Expr* expr, char var, const Expr* lower, const Expr* upper);
 
+// `e` evaluated with `var` = x: numbers, pi, e and the standard functions.
+// NaN for anything else (another letter, i).
+double eval_numeric(const Expr* e, char var, double x);
+
 }  // namespace math::cas

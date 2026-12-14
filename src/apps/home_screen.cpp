@@ -217,6 +217,9 @@ void HomeScreen::push_entry(const char* expr, const char* result, ResultKind kin
     e.expr[sizeof(e.expr) - 1] = 0;
     std::strncpy(e.result, result, sizeof(e.result) - 1);
     e.result[sizeof(e.result) - 1] = 0;
+    if (std::strlen(result) >= sizeof(e.result)) {
+        e.result[sizeof(e.result) - 2] = math::kEllipsisGlyph;  // the full text is newest-only
+    }
     e.kind = kind;
     history_head_ = (history_head_ + 1) % kMaxHistory;
     if (history_count_ < kMaxHistory) {
@@ -224,8 +227,8 @@ void HomeScreen::push_entry(const char* expr, const char* result, ResultKind kin
     }
     scroll_ = 0;
     // Keep the full (untruncated) newest result for LEFT/RIGHT panning.
-    std::strncpy(result_full_, result, sizeof(result_full_) - 1);
-    result_full_[sizeof(result_full_) - 1] = 0;
+    std::strncpy(result_full_, result, result_full_cap_ - 1);
+    result_full_[result_full_cap_ - 1] = 0;
     result_scroll_ = 0;
 }
 
@@ -269,8 +272,15 @@ void HomeScreen::persist_history_line(const char* expr, const char* result, Resu
     // so the tabs are unambiguous delimiters. Buffer is sized so the two
     // 127-char fields plus separators never truncate the newline away.
     const char kmark = kind == ResultKind::kSymbolic ? 'S' : 'P';
+    // A long answer (PSRAM boards keep up to 4 KB) is saved cut to 127
+    // characters, marked, so the line keeps its tab and newline.
+    char shown[128];
+    std::snprintf(shown, sizeof(shown), "%s", result);
+    if (std::strlen(result) >= sizeof(shown)) {
+        shown[sizeof(shown) - 2] = math::kEllipsisGlyph;
+    }
     char line[288];
-    const int n = std::snprintf(line, sizeof(line), "%s\t%s\t%c\n", expr, result, kmark);
+    const int n = std::snprintf(line, sizeof(line), "%s\t%s\t%c\n", expr, shown, kmark);
     if (n < 0) {
         return;
     }
@@ -418,28 +428,23 @@ void HomeScreen::evaluate_input(bool force_decimal) {
         const bool allow_complex = math::number_mode() != math::NumberMode::kReal;
         const math::cas::HomeResult cr = math::cas::evaluate_home(input_.text(), allow_complex);
         if (cr.kind != math::cas::HomeKind::kNone) {
-            auto& result = g_eval.result;
+            char* const result = cas_text_ != nullptr ? cas_text_ : g_eval.result;
+            const std::size_t cap = cas_text_ != nullptr ? cas_text_cap_ : sizeof(g_eval.result);
             ResultKind rkind = ResultKind::kSymbolic;
             if (cr.kind == math::cas::HomeKind::kError) {
-                std::snprintf(result, sizeof(result), "%s", cr.error);
+                std::snprintf(result, cap, "%s", cr.error);
                 rkind = ResultKind::kError;
             } else if (cr.kind == math::cas::HomeKind::kSolutions) {
-                // "x = {s1, s2, ...}"
-                std::size_t w = 0;
-                w += static_cast<std::size_t>(
-                    std::snprintf(result + w, sizeof(result) - w, "%c = {", cr.var));
-                for (int i = 0; i < cr.count && w < sizeof(result) - 1; ++i) {
-                    if (i > 0 && w < sizeof(result) - 1) {
-                        result[w++] = ',';
-                    }
-                    w += math::cas::expr_to_string(cr.solutions[i], result + w, sizeof(result) - w);
+                // "x = {s1, s2, ...}", or "x = 2, y = 1" for a system.
+                if (math::cas::format_solutions(cr, result, cap) >= cap - 1) {
+                    result[cap - 2] = math::kEllipsisGlyph;  // cut short: say so
                 }
-                if (w < sizeof(result) - 1) {
-                    result[w++] = '}';
-                }
-                result[w] = 0;
             } else {  // kExpr
-                math::cas::expr_to_string(cr.result, result, sizeof(result));
+                // An answer that filled the buffer was cut short: mark it,
+                // rather than show part of it as if it were the whole.
+                if (math::cas::expr_to_string(cr.result, result, cap) >= cap - 1) {
+                    result[cap - 2] = math::kEllipsisGlyph;
+                }
             }
             push_entry(input_.text(), result, rkind);
             if (rkind != ResultKind::kError) {

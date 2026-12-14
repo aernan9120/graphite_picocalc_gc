@@ -29,7 +29,7 @@ TI-83/84-inspired graphing calculator firmware for the
 [ClockworkPi PicoCalc](https://www.clockworkpi.com/picocalc), written in C++17
 on the Raspberry Pi Pico SDK. This fork runs on the Pico 2 H (RP2350) module.
 
-**[Download v0.7.1 (aernan fork)](https://github.com/aernan9120/graphite_picocalc_gc/releases/latest)**
+**[Download v0.8.0 (aernan fork)](https://github.com/aernan9120/graphite_picocalc_gc/releases/latest)**
 · [Features](FEATURES.md) · [How to use it](USAGE.md) ·
 [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
@@ -56,8 +56,13 @@ on the Raspberry Pi Pico SDK. This fork runs on the Pico 2 H (RP2350) module.
 
 - **Scientific and symbolic** — natural math display with stacked fractions and
   raised exponents; exact forms (`sqrt(8)` shows as `2√2`, `sin(pi/3)` as
-  `√3/2`); a CAS with `simplify`, `expand`, `factor`, `diff`, `integ` and
-  `solve`.
+  `√3/2`); a CAS with `simplify`, `expand`, `factor`, `diff`, `integ`,
+  `solve`, `limit`, `taylor`, symbolic `sum`/`prod`, partial fractions, the
+  `|` substitution operator and linear systems. Commands nest
+  (`expand(diff(x^3 sin(x)))`).
+- **Uses the PicoCalc's 8 MB PSRAM** (when the board has it wired, as on
+  RP2350B boards) — Python's heap moves there, and the CAS retries anything
+  too big for SRAM in the remaining ~7.75 MB.
 - **Graphing** — function, parametric, polar and sequence modes, with trace,
   zoom, shading, a TI-84-style CALC menu (zero, min/max, intersect, `dy/dx`,
   `fnInt`), value tables, and split-screen graph|table.
@@ -98,9 +103,9 @@ Details in [docs/hardware.md](docs/hardware.md).
 
 ## Install
 
-Grab `picocalc_graphcalc-pico.uf2` (Pico 1) or `picocalc_graphcalc-pico2.uf2`
-(Pico 2) from the
-[latest release](https://github.com/moodoki/graphite_picocalc_gc/releases/latest),
+Grab `picocalc_graphcalc-pico2.uf2` (Pico 2 / RP2350; this fork's releases
+are Pico 2 only) from the
+[latest release](https://github.com/aernan9120/graphite_picocalc_gc/releases/latest),
 hold **BOOTSEL** while plugging in USB-C, and drop the file onto the volume
 that appears. Then read [USAGE.md](USAGE.md).
 

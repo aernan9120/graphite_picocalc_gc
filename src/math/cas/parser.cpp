@@ -18,6 +18,13 @@ const char* const kFuncNames[] = {
     "cos",  "tan",  "exp",  "log",  "ln",   "sqrt", "abs",
 };
 
+// CAS commands, which may appear inside an expression (set_command_hook).
+const char* const kCommandNames[] = {"simplify", "expand", "factor",   "diff",     "integ",
+                                     "solve",    "limit",  "taylor",   "partfrac", "comdenom",
+                                     "numer",    "denom",  "sum",      "prod"};
+
+CommandHook g_command_hook = nullptr;
+
 // Named constants (nullary FUNC nodes), matched without a following '('.
 const char* const kConstNames[] = {"pi"};
 
@@ -239,8 +246,76 @@ struct Parser {
         return nullptr;
     }
 
+    // `name(...)` where name is a CAS command: runs it through the hook.
+    // Returns nullptr without failing when the text here is no command.
+    Expr* try_command(bool* matched) {
+        *matched = false;
+        for (const char* name : kCommandNames) {
+            const std::size_t len = std::strlen(name);
+            if (std::strncmp(p, name, len) != 0 ||
+                std::isalnum(static_cast<unsigned char>(p[len]))) {
+                continue;
+            }
+            const char* open = p + len;
+            while (*open == ' ' || *open == '\t') {
+                ++open;
+            }
+            if (*open != '(') {
+                continue;
+            }
+            *matched = true;
+            int level = 0;
+            const char* close = open;
+            for (; *close != '\0'; ++close) {
+                if (*close == '(') {
+                    ++level;
+                } else if (*close == ')' && --level == 0) {
+                    break;
+                }
+            }
+            if (*close != ')') {
+                fail("expected ')'");
+                return nullptr;
+            }
+            if (g_command_hook == nullptr || depth + 2 > kMaxDepth) {
+                fail(g_command_hook == nullptr ? "unexpected command" : "too deeply nested");
+                return nullptr;
+            }
+            // The inner text, NUL-terminated, in the pool (node lifetime).
+            const auto inner_len = static_cast<std::size_t>(close - (open + 1));
+            auto* inner = static_cast<char*>(g_cas_pool.alloc_raw(inner_len + 1, 1));
+            if (inner == nullptr) {
+                fail("out of memory");
+                return nullptr;
+            }
+            std::memcpy(inner, open + 1, inner_len);
+            inner[inner_len] = '\0';
+            const char* herr = nullptr;
+            // A command's own pass recurses as deep as an expression does:
+            // count it as two levels of this one's budget.
+            Expr* r = g_command_hook(name, inner, depth + 2, &herr);
+            if (r == nullptr && herr == nullptr && !g_cas_pool.overflowed()) {
+                *matched = false;  // the hook declined: not a command (sum(L1))
+                return nullptr;
+            }
+            if (r == nullptr) {
+                fail(herr != nullptr ? herr : "Cannot evaluate");
+                return nullptr;
+            }
+            p = close + 1;
+            return r;
+        }
+        return nullptr;
+    }
+
     Expr* parse_identifier() {
         skip_spaces();
+
+        bool is_command = false;
+        Expr* command = try_command(&is_command);
+        if (is_command) {
+            return command;
+        }
 
         // Try a function name: matches, not followed by alnum, then '('.
         for (const char* name : kFuncNames) {
@@ -298,7 +373,20 @@ struct Parser {
 
 }  // namespace
 
-Expr* parse_expr(const char* input, const char** error) {
+void set_command_hook(CommandHook hook) {
+    g_command_hook = hook;
+}
+
+bool is_command_name(const char* name, std::size_t len) {
+    for (const char* n : kCommandNames) {
+        if (std::strlen(n) == len && std::memcmp(n, name, len) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Expr* parse_expr(const char* input, const char** error, int depth) {
     if (error != nullptr) {
         *error = nullptr;
     }
@@ -309,6 +397,7 @@ Expr* parse_expr(const char* input, const char** error) {
         return nullptr;
     }
     Parser parser{input, error};
+    parser.depth = depth;
     Expr* result = parser.parse_equation();
     if (parser.failed) {
         return nullptr;

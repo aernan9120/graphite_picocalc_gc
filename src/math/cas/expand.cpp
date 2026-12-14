@@ -22,6 +22,7 @@ Expr* multiply_expand(Expr* a, Expr* b) {
     // the 80% check belongs. Giving up here leaves the pool with room to
     // build the error path; grinding on to a failed alloc does not.
     if (g_cas_pool.near_capacity()) {
+        g_cas_pool.mark_full();
         return nullptr;
     }
     Expr* sum = nullptr;
@@ -96,6 +97,7 @@ Expr* expand_pow(const Expr* e) {
         Expr* result = base->clone();
         for (int k = 1; k < n && result != nullptr; ++k) {
             if (g_cas_pool.near_capacity()) {
+                g_cas_pool.mark_full();
                 return nullptr;  // Risk-2 abort
             }
             result = multiply_expand(result, base->clone());

@@ -14,7 +14,7 @@ public:
     void render(gfx::Framebuffer& fb) override;
 
 private:
-    static constexpr int kNumRows = 7;
+    static constexpr int kNumRows = 8;
     int selected_ = 0;
 
     void adjust(int dir) const;

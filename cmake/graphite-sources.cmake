@@ -29,6 +29,7 @@ set(GRAPHITE_PICO_SOURCES
     ${GRAPHITE_ROOT}/src/platform/keyboard.cpp
     ${GRAPHITE_ROOT}/src/platform/platform.cpp
     ${GRAPHITE_ROOT}/src/platform/psram.cpp
+    ${GRAPHITE_ROOT}/src/platform/xip_psram.cpp
     ${GRAPHITE_ROOT}/src/platform/sd_card.cpp
     ${GRAPHITE_ROOT}/src/platform/sd_diskio.cpp
     ${GRAPHITE_ROOT}/src/platform/storage.cpp
@@ -99,6 +100,7 @@ set(GRAPHITE_PORTABLE_SOURCES
     ${GRAPHITE_ROOT}/src/math/cas/integrate.cpp
     ${GRAPHITE_ROOT}/src/math/cas/cas_eval.cpp
     ${GRAPHITE_ROOT}/src/math/cas/exact.cpp
+    ${GRAPHITE_ROOT}/src/math/cas/calculus.cpp
     ${GRAPHITE_ROOT}/src/math/var_store.cpp
     ${GRAPHITE_ROOT}/src/scripting/mp_port.c
     ${GRAPHITE_ROOT}/src/scripting/micropython_embed.cpp
@@ -126,6 +128,7 @@ set(GRAPHITE_PORTABLE_SOURCES
     ${GRAPHITE_ROOT}/src/apps/notepad_screen.cpp
     ${GRAPHITE_ROOT}/src/apps/program_screen.cpp
     ${GRAPHITE_ROOT}/src/apps/home_screen.cpp
+    ${GRAPHITE_ROOT}/src/apps/extra_memory.cpp
     ${GRAPHITE_ROOT}/src/apps/const_screen.cpp
     ${GRAPHITE_ROOT}/src/apps/settings_screen.cpp
     ${GRAPHITE_ROOT}/src/apps/file_list.cpp

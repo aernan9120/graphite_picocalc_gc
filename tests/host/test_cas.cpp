@@ -765,13 +765,14 @@ void test_solve() {
     // Irrational roots checked by value.
     check_solve_numeric("x^2 - 2 = 0", 'x', 2);
     check_solve_numeric("x^2 - 3x + 1 = 0", 'x', 2);
-    // Inverse-function isolation.
+    // Inverse-function isolation: both solutions in one period.
     g_cas_pool.reset();
     SolveResult s = solve(parse_expr("sin(x) = 1/2", nullptr), 'x', true);
     ++g_checks;
-    if (s.count != 1 || std::fabs(eval(s.solutions[0], 'x', 0.0) - M_PI / 6.0) > 1e-6) {
+    if (s.count != 2 || std::fabs(eval(s.solutions[0], 'x', 0.0) - M_PI / 6.0) > 1e-6 ||
+        std::fabs(eval(s.solutions[1], 'x', 0.0) - 5.0 * M_PI / 6.0) > 1e-6) {
         ++g_failures;
-        std::printf("FAIL: solve(sin(x)=1/2) != pi/6\n");
+        std::printf("FAIL: solve(sin(x)=1/2) != {pi/6, 5pi/6}\n");
     }
     const char* e1[] = {"0"};
     check_solve_set("exp(x) = 1", 'x', true, e1, 1);
@@ -1455,6 +1456,167 @@ void test_stress_edge_cases() {
     test_stress_degenerate_input();
 }
 
+// Gaps found testing the PSRAM build on hardware (2026-12-14).
+void test_cas_gaps() {
+    // Commands inside commands, rather than d*i*f*f.
+    check_home_text("diff(diff(x^4))", false, "12*x^2");
+    check_home_value("expand(diff((x+1)^5)*x)", "5*x*(x+1)^4", 'x');
+    check_home_value("diff(integ(x^2*cos(x)))", "x^2*cos(x)", 'x');
+    check_home_text("diff(solve(x^2-1))", false, "ERROR: solve can't be nested");
+    check_home_text("diff(diff(x^2,y))", false, "0");
+    check_home_text("expand(diff(x^2,2))", false, "ERROR: Bad variable");
+
+    // e is Euler's number: no ln(e) left behind.
+    check_home_text("simplify(ln(e))", false, "1");
+    check_home_text("simplify(ln(e^(2x)))", false, "2*x");
+    check_home_text("diff(e^(x^2))", false, "2*x*e^x^2");
+    check_home_text("integ(e^(3x))", false, "e^(3*x) / 3");
+
+    // Degree up to 16, with quartic factors.
+    check_factor("x^12-1", "(x-1)*(x+1)*(x^2+1)*(x^2+x+1)*(x^2-x+1)*(x^4-x^2+1)");
+    check_factor("x^10-1", "(x-1)*(x+1)*(x^4+x^3+x^2+x+1)*(x^4-x^3+x^2-x+1)");
+    check_factor("x^8+x^4+1", "(x^2+x+1)*(x^2-x+1)*(x^4-x^2+1)");
+    check_home_text("factor(x^9-1)", false, "(x - 1)*(x^2 + x + 1)*(x^6 + x^3 + 1)");
+    check_home_text("solve(x^10-1)", false, "{-1, 1}");
+
+    // Polynomial times sin/cos/exponential, by repeated parts.
+    check_home_value("integ(x^3*sin(x))", "-x^3*cos(x)+3*x^2*sin(x)+6*x*cos(x)-6*sin(x)", 'x');
+    check_home_value("integ(x^2*cos(x))", "x^2*sin(x)+2*x*cos(x)-2*sin(x)", 'x');
+    check_home_value("integ((x^2+1)*sin(3x))", "-(x^2+1)*cos(3x)/3+2*x*sin(3x)/9+2*cos(3x)/27",
+                     'x');
+    check_home_text("integ(x^2*e^x)", false, "e^x*x^2 - 2*x*e^x + 2*e^x");
+    check_home_text("integ(x*e^x)", false, "x*e^x - e^x");
+    check_home_value("integ(x*ln(x))", "x^2*ln(x)/2-x^2/4", 'x');
+
+    // Common factors cancel.
+    check_home_text("simplify((x^2-1)/(x-1))", false, "x + 1");
+    check_home_text("simplify((x^3-x)/(x^2+x))", false, "x - 1");
+    check_home_text("simplify((2x^2-2)/(4x-4))", false, "(x + 1) / 2");
+    check_home_text("simplify((x^2-1)/(1-x))", false, "-x - 1");
+    check_home_text("simplify((x^2-1)/((x-1)^2))", false, "(x + 1) / (x - 1)");
+    check_home_text("simplify((y^2-1)/(y-1))", false, "y + 1");
+    check_home_text("simplify((x^2+1)/(x-1))", false, "(x^2 + 1) / (x - 1)");
+
+    // More memory (a PSRAM board): what runs out of the shared 22 KB is
+    // retried there, and finishes.
+    check_home_text("expand((x+y+1)^6)", false, "ERROR: Too complex");
+    alignas(16) static std::uint8_t big[1 << 20];
+    math::cas::set_memory(nullptr, 0, big, sizeof(big));
+    check_home_value("expand((x+y+1)^6)", "(x+y+1)^6", 'x');
+    check_home_value("integ(diff(x^3*sin(x)))", "x^3*sin(x)", 'x');
+    check_home_value("integ(x^5*e^x)",
+                     "e^x*(x^5-5*x^4+20*x^3-60*x^2+120*x-120)", 'x');
+    check_home_value("simplify(diff(diff(diff(x^3*sin(x)*e^x))))",
+                     "e^x*(x^3*(2*cos(x)-2*sin(x))+18*x^2*cos(x)+18*x*(sin(x)+cos(x))"
+                     "+6*sin(x))",
+                     'x');
+    // Over 64 terms (here 84): fully combined, never left as x^5*x + ...
+    // (seen on hardware, 2026-12-14).
+    {
+        const HomeResult r = evaluate_home("expand((x+y+z+1)^6)", false);
+        static char out[4096];
+        out[0] = 0;
+        if (r.kind == HomeKind::kExpr) {
+            math::cas::expr_to_string(r.result, out, sizeof(out));
+        }
+        int terms = out[0] != 0 ? 1 : 0;
+        for (const char* q = out; (q = std::strstr(q, " + ")) != nullptr; q += 3) {
+            ++terms;
+        }
+        check(std::strncmp(out, "x^6 + y^6 + z^6 + 6*x*y^5", 25) == 0 &&
+                  std::strstr(out, "^5*x") == nullptr && terms == 84,
+              "expand((x+y+z+1)^6) combines all 84 terms with a big pool");
+    }
+    math::cas::set_memory(nullptr, 0, nullptr, 0);
+    // In the shared 22 KB, the same width is "Too complex", not half-done.
+    check_home_text("expand((x+y+z+1)^6)", false, "ERROR: Too complex");
+}
+
+// The commands and forms added after the PSRAM work (2026-12-14).
+void check_solutions_text(const char* input, const char* want) {
+    const auto r = math::cas::evaluate_home(input, false);
+    char got[128] = "";
+    if (r.kind == math::cas::HomeKind::kSolutions) {
+        math::cas::format_solutions(r, got, sizeof(got));
+    } else if (r.kind == math::cas::HomeKind::kError) {
+        std::snprintf(got, sizeof(got), "ERROR: %s", r.error);
+    }
+    ++g_checks;
+    if (std::strcmp(got, want) != 0) {
+        ++g_failures;
+        std::printf("FAIL: %s -> \"%s\", expected \"%s\"\n", input, got, want);
+    }
+}
+
+void test_cas_features() {
+    // solve beyond polynomials.
+    check_home_text("solve(e^x=5)", false, "{ln(5)}");
+    check_home_text("solve(sin(x)=1/2)", false, "{pi / 6, 5*pi / 6}");
+
+    // simplify: identities and common denominators.
+    check_home_text("simplify(sin(x)^2+cos(x)^2)", false, "1");
+    check_home_text("simplify(sqrt(x^2))", false, "abs(x)");
+    check_home_text("simplify(sin(pi/6)+cos(pi/4))", false, "sqrt(2) / 2 + 1/2");
+    check_home_text("simplify(tan(pi/3))", false, "sqrt(3)");
+
+    // limit
+    check_home_text("limit(sin(3x)/x,x,0)", false, "3");
+    check_home_text("limit(x*ln(x),x,0,1)", false, "0");
+    check_home_text("limit(x^2*e^(-x),x,inf)", false, "0");
+    check_home_text("limit(ln(1+x)/x,x,0)", false, "1");
+
+    // taylor
+    check_home_text("taylor(1/(1-x),x,4)", false, "x^4 + x^3 + x^2 + x + 1");
+    check_home_text("taylor(sin(x),x,9)", false,
+                    "x^9 / 362880 - x^7 / 5040 + x^5 / 120 - x^3 / 6 + x");
+    check_home_text("taylor(cos(x),x,4,pi)", false, "-(x - pi)^4 / 24 + (x - pi)^2 / 2 - 1");
+
+    // sum and prod
+    check_home_text("sum(k^2,k,1,n)", false, "n*(n + 1)*(2*n + 1) / 6");
+    check_home_text("sum(k,k,1,100)", false, "5050");
+    check_home_text("sum(2^k,k,0,n)", false, "2^(n + 1) - 1");
+    check_home_text("sum(1/2^k,k,0,inf)", false, "2");
+    check_home_text("sum(1/k^2,k,1,inf)", false, "pi^2 / 6");
+    check_home_text("sum(1/k,k,1,inf)", false, "ERROR: Diverges");
+    check_home_text("prod(k,k,1,10)", false, "3628800");
+
+    // Fractions.
+    check_home_text("partfrac((x+3)/(x^2-1))", false, "2 / (x - 1) - 1 / (x + 1)");
+    check_home_text("partfrac(1/(x^2*(x+1)))", false, "-1 / x + 1 / (x + 1) + 1 / x^2");
+    check_home_text("comdenom(a/b+c/d)", false, "(a*d + b*c) / (b*d)");
+    check_home_text("numer((x+1)/(x-2))", false, "x + 1");
+    check_home_text("denom(1/x+1/y)", false, "x*y");
+    check_home_text("diff(1/x)", false, "-1 / x^2");
+
+    // The | operator and definite integrals.
+    check_home_text("x^2+1|x=3", false, "10");
+    check_home_text("x*y|x=2 and y=5", false, "10");
+    check_home_text("diff(x^3)|x=2", false, "12");
+    check_home_text("integ(x^2,x,0,1)", false, "1/3");
+
+    // Linear systems.
+    check_solutions_text("solve({x+y=3,x-y=1},{x,y})", "x = 2, y = 1");
+    check_solutions_text("solve({x+y+z=6,x-y=0,2z=6},{x,y,z})", "x = 3/2, y = 3/2, z = 3");
+    check_solutions_text("solve({x+y=1,2x+2y=2},{x,y})", "ERROR: No unique solution");
+    check_solutions_text("solve(x^2=4)", "x = {-2,2}");
+
+    // factor with several letters.
+    check_home_text("factor(x^2+y^2+2xy)", false, "(x + y)^2");
+    check_home_text("factor(x^2-y^2)", false, "(x + y)*(x - y)");
+    check_home_text("factor(6x^2*y-9x*y^2)", false, "3*x*y*(2*x - 3*y)");
+    check_home_text("factor(a^2-4b^2,a)", false, "(a - 2*b)*(a + 2*b)");
+
+    // MODE Factor: RADICAL splits with square roots (and, with a+bi on,
+    // into complex factors); RATIONAL, the default, leaves them whole.
+    check_home_text("factor(x^2-2)", false, "x^2 - 2");
+    math::cas::set_factor_radicals(true);
+    check_home_text("factor(x^2-2)", false, "(x + sqrt(2))*(x - sqrt(2))");
+    check_home_text("factor(x^2-8)", false, "(x - 2*sqrt(2))*(x + 2*sqrt(2))");
+    check_home_text("factor(x^2+1)", false, "x^2 + 1");
+    check_home_text("factor(x^2+1)", true, "(x + i)*(x - i)");
+    math::cas::set_factor_radicals(false);
+}
+
 }  // namespace
 
 int main() {
@@ -1481,6 +1643,8 @@ int main() {
     test_exact_form();
     test_exact_trig();
     test_stress_edge_cases();
+    test_cas_gaps();
+    test_cas_features();
 
     std::printf("test_cas: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures == 0 ? 0 : 1;

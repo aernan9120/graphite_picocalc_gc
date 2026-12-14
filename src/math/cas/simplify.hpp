@@ -25,4 +25,10 @@ namespace math::cas {
 
 Expr* simplify(const Expr* expr);
 
+// For display: a number times a sum is spread over the sum, at the top of
+// the result only: a + c*(b1 + b2) -> a + c*b1 + c*b2, and -(1 - 2^n) ->
+// 2^n - 1. (simplify() keeps c*(...) whole on purpose: factor()'s results
+// rely on it.)
+Expr* spread_numbers(Expr* e);
+
 }  // namespace math::cas

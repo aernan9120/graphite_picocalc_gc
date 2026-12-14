@@ -34,6 +34,7 @@
 #include "math/named_lists.hpp"
 #include "apps/files_screen.hpp"
 #include "apps/graph_model.hpp"
+#include "apps/extra_memory.hpp"
 #include "apps/home_screen.hpp"
 #include "apps/notepad_screen.hpp"
 #include "apps/program_screen.hpp"
@@ -55,6 +56,9 @@ platform::InitStatus g_init_status;
 // SD read/write self-test result (task 1.5 acceptance).
 enum class SdTest : std::uint8_t { kNoCard, kFailed, kOk };
 SdTest g_sd_test = SdTest::kNoCard;
+
+// QSPI PSRAM on chip select 1 (platform/xip_psram.hpp): bytes, 0 if none.
+std::size_t g_xip_psram = 0;
 
 // PSRAM allocator self-test result (task 1.6 acceptance).
 bool g_psram_alloc_ok = false;
@@ -272,6 +276,15 @@ public:
         font.draw_string(fb, 8, y, line, psram_all_ok ? kGreen : kRed, kBlack);
         y += lh;
 
+        if (g_xip_psram != 0) {
+            std::snprintf(line, sizeof(line), "QSPI PSRAM: %u MB, CAS + Python",
+                          static_cast<unsigned>(g_xip_psram >> 20));
+        } else {
+            std::snprintf(line, sizeof(line), "QSPI PSRAM: none");
+        }
+        font.draw_string(fb, 8, y, line, g_xip_psram != 0 ? kGreen : kGrayLine, kBlack);
+        y += lh;
+
         std::snprintf(line, sizeof(line), "SD card: %s",
                       g_sd_test == SdTest::kOk       ? "OK (file r/w verified)"
                       : g_sd_test == SdTest::kFailed ? "FAIL"
@@ -389,6 +402,9 @@ int main() {
     platform::paint_stack();
 
     g_init_status = platform::init();
+    // QSPI PSRAM, on boards that have it: before core 1 starts (it takes the
+    // QSPI bus for a moment) and before anything runs Python.
+    g_xip_psram = apps::use_extra_memory();
     run_self_tests();
 
     math::fn::seed_rand(get_rand_64());

@@ -16,6 +16,17 @@ uint32_t home_eval_us();
 // scrollable history above, results via math::Engine.
 class HomeScreen : public ui::Screen {
 public:
+    // Room for long answers (an expanded polynomial runs to thousands of
+    // characters): two buffers of `cap` each, in external PSRAM. Without
+    // this, answers stop at 127 characters, marked with an ellipsis.
+    void set_long_results(char* cas_text, char* full, std::size_t cap) {
+        cas_text_ = cas_text;
+        cas_text_cap_ = cap;
+        result_full_ = full;
+        result_full_cap_ = cap;
+        result_full_[0] = 0;
+    }
+
     HomeScreen() { track_dirty(); }
 
     void on_activate() override;
@@ -88,7 +99,14 @@ private:
     // input is empty and the view is pinned to newest, LEFT/RIGHT pan a
     // window across the full untruncated text kept here. Reset on every
     // new result and on cls.
-    char result_full_[128] = {};
+    // It points at result_small_, or at a bigger buffer in external PSRAM
+    // when the board has one (set_long_results()).
+    char result_small_[128] = {};
+    char* result_full_ = result_small_;
+    std::size_t result_full_cap_ = sizeof(result_small_);
+    // Where a CAS answer is written out; g_eval.result unless longer ones fit.
+    char* cas_text_ = nullptr;
+    std::size_t cas_text_cap_ = 0;
     int result_scroll_ = 0;  // Char offset of the visible window's left edge
 
     ui::InputLine input_{true};  // math entry: MathPrint exponent boxes
