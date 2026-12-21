@@ -1,6 +1,326 @@
 # Start here — next session
 
-**Last session:** 2026-08-30 — **Phase 6.4 is nearly closed, and everything
+**Last session:** 2026-12-19/20 — code review (`docs/codereview_2026-12-19.md`),
+`v0.5.2` release (PR #91, #88), ~32.9 KB Pico 1 SRAM reclaim (PR #92, #89),
+consolidation & cleanup (PR #93, #90), Phase 6.5 re-evaluated to an
+on-demand Tier A / Tier B backlog (PR #68), bug & hygiene sweep (PR #94,
+closes #54, #71, #77, #81; #72 left open), and Smith Chart feature request
+filed as [#95](https://github.com/moodoki/graphite_picocalc_gc/issues/95).
+
+> ## Where things stand
+>
+> | Thing | State | Waiting on |
+> |---|---|---|
+> | `main` | `6440eda` (post-`v0.5.2`; PRs #91–#94 and #68 merged; CI green) | Nothing |
+> | Pico 1 H | Flashed with `f79e69b` (PR #94 tip; clean heartbeat) | Optional 5 s keypad check of `Alt+M` chrome peek on `diag` |
+> | Memory / stack | Pico 1 `214,304 / 262,144 B` (**46 KB free**, `medmed_fit` 808 B); Pico 2 `466,304 / 524,288 B` (**56 KB free**, `migrate_legacy_files` 780 B) | Nothing |
+> | Phase 6.5 | Downgraded to on-demand Tier A / Tier B backlog (`docs/phases/phase6.5-spec.md` §2.1) | **Next session starts Tier A** |
+> | Backlog | #54, #71, #77, #81, #88–#90 closed; #72 open (minor power-on snow quirk); [#86](https://github.com/moodoki/graphite_picocalc_gc/issues/86) (UART) and [#95](https://github.com/moodoki/graphite_picocalc_gc/issues/95) (Smith Chart) open | — |
+> | Pico 2 | **Out of service**, not reflowed | Deliberately parked: build-only until reflowed (`next-bench-session.md`) |
+>
+> ## Do next
+>
+> 1. **Phase 6.5 Tier A** (`docs/phases/phase6.5-spec.md` §2.1, ~35–45 h
+>    total, take in focused PRs):
+>    - *Immediate safety/UX fixes:* **6.5.7.1** (editor `F3`/`F4`
+>      unsaved-buffer confirm), **6.5.8.1–.2** (`Viewport` `1e300` UB +
+>      WINDOW bounds), **6.5.5.4** (`convert()` 672 B stack gate in
+>      `calc.eval`), **6.5.7.3–.4** (256-line load truncation +
+>      `named_lists_persist.cpp:81` `"%.*s"`).
+>    - **6.5.0.1–.3, .5** — CI size/stack/lint/UBSan gates (`6.5.0.3`
+>      unblocked now that #71 is closed).
+>    - **6.5.2** — D53 chunked-PSRAM sweep on Pico 1 (`ComputeLease` is
+>      already in place).
+>    - **6.5.3** — Pico 1 strip-render clip gates & `TextEditorWidget` dirty
+>      bands.
+> 2. Optional 5-second Pico 1 H check: press `Alt+M` on `diag` (`f79e69b`
+>    already flashed) to confirm the 3-second temporary chrome peek.
+> 3. Other unblocked threads when desired: Phase 6.4 close (`6.4.5` SDL +
+>    `6.4.9`), [#86](https://github.com/moodoki/graphite_picocalc_gc/issues/86)
+>    MicroPython UART (check which header pins are exposed first),
+>    [#95](https://github.com/moodoki/graphite_picocalc_gc/issues/95) Smith
+>    Chart app, Pico 2 reflow (`next-bench-session.md`).
+>
+> **Releasing:** bump `CMakeLists.txt` `VERSION`, the README download link and
+> the ROADMAP current-release line together, plus the homepage badge.
+> `scripts/check-release-version.py` (in CI's release gate) fails if any of the
+> four disagree. Minor versions have marked phase closures, patch versions
+> the releases between. Add a "Tested on" section to the release notes: the
+> homepage promises it.
+>
+> **Upgrading the compiler is one commit:** bump `scripts/arm-toolchain.env`
+> (version + Arm's published Linux x86_64 sha256) together with the local
+> install, after the new build has run on hardware. `build-all.sh` warns when
+> they disagree.
+>
+> **If the Pico 1 ever wedges at boot, do not reflash it.** Note the panel
+> (D101 banner: stage + streak) and which USB device appears, if any.
+>
+> #78 (board-specific notes to a separate repo) is still undecided; do not
+> start it. The forum thread was read up to post 16.
+
+---
+
+**Previous session:** 2026-12-18 — research only, no code: MicroPython UART
+(both ports, Flipper Zero first) scoped and filed as
+[#86](https://github.com/moodoki/graphite_picocalc_gc/issues/86). Before that,
+2026-12-17 — **v0.5.1 released**: boot-wedge soak closed
+(#79), CI pinned to 16.2.rel1 (#80), screenshots tested on the Pico 1 and
+merged (#76), homepage brought up to date and its deploy fixed.
+
+> ## Where things stand
+>
+> | Thing | State | Waiting on |
+> |---|---|---|
+> | `main` | **v0.5.1** tagged and released (UF2s built by CI with 16.2.rel1) | Nothing |
+> | Homepage | Live and current (v0.5.1, Python/screenshot cards, F3 MODE, 125 MHz) | Nothing |
+> | [#81](https://github.com/moodoki/graphite_picocalc_gc/issues/81) | Status-bar state invisible on screens without a status bar (split screen) | **A design decision first**, see below |
+> | Pico 2 | **Out of service**, not reflowed | Deliberately parked: work on the Pico 1. v0.5.1 is untested on it (release notes say so) |
+>
+> ## Do next
+>
+> 1. **#81, design before code.** The developer does not want per-screen
+>    copies of status drawing ("parallel logic"). The issue lists two
+>    directions, undecided: the screen manager owns the chrome, or an overlay
+>    the manager draws on top of any screen. Its fix removes #76's split-screen
+>    notice special case (`split_screen.cpp` bottom bar).
+> 2. No board needed: #77 ("No functions" drawn across a stat plot), #71
+>    (clang-tidy, LLVM 23).
+> 3. [#86](https://github.com/moodoki/graphite_picocalc_gc/issues/86) MicroPython UART: first check which of GP0/1 and GP4/5 the PicoCalc header exposes, then design (needs a dot-numbered sub-phase and a D-entry).
+> 4. Pico 2 reflow (`next-bench-session.md`), when the developer chooses.
+>
+> **Releasing:** bump `CMakeLists.txt` `VERSION`, the README download link and
+> the ROADMAP current-release line together, plus the homepage badge.
+> `scripts/check-release-version.py` (in CI's release gate) fails if any of the
+> four disagree. Minor versions have marked phase closures, patch versions
+> the releases between. Add a "Tested on" section to the release notes: the
+> homepage promises it.
+>
+> **Upgrading the compiler is one commit:** bump `scripts/arm-toolchain.env`
+> (version + Arm's published Linux x86_64 sha256) together with the local
+> install, after the new build has run on hardware. `build-all.sh` warns when
+> they disagree.
+>
+> **If the Pico 1 ever wedges at boot, do not reflash it.** Note the panel
+> (D101 banner: stage + streak) and which USB device appears, if any.
+>
+> #78 (board-specific notes to a separate repo) is still undecided; do not
+> start it. The forum thread was read up to post 16.
+
+> ## Measured on the Pico 1, v0.5.1 code (2026-12-17)
+>
+> Screenshot save time, keys blocked: home 289 ms (16.9 KB), graph 453 ms
+> (42 KB), split ~495 ms (51 KB), graph + scatter stat plot **932 ms
+> (151.5 KB)**. No screenshot raised the stack peak; session high 2,388 of
+> 4,096 (a MicroPython app). Static SRAM 247,184 (Pico 1). Card pulls:
+> red SD warning, clean remount, no hang. One more quick off-on during the
+> session: no wedge.
+>
+> **Pages gotcha:** `deploy-pages@v4` started failing with "No artifacts named
+> github-pages" on 2026-12-17; fixed by moving to the v5/v6 actions (#84).
+
+> ## The soak ended without a reproduction (2026-12-17)
+>
+> Build `1320862` (16.2.rel1) on the Pico 1, 2026-12-14 → 2026-12-17; the
+> known trigger exercised about 15 times in total. No wedge, no banner, no
+> reboot loop. **Recorded in D101 as not reproduced, cause unattributed — not
+> a fix.** The diagnostics stay in the firmware.
+
+---
+
+**Previous session:** 2026-12-14 — toolchain moved to GCC 16.2, boot-wedge soak
+restarted, two small UI fixes merged, screenshots built but not merged.
+
+> ## The soak starts over, on a different compiler
+>
+> Homebrew replaced ARM GNU Toolchain 15.3.rel1 with **16.2.rel1**. The
+> developer has not seen the wedge again since the 2026-08-30 occurrence, and
+> chose to upgrade and restart rather than reinstall 15.3.
+>
+> **Do not count quiet time on the 15.3 build towards this soak, and do not
+> read a quiet 16.2 soak as a fix.** The compiler changes code layout and
+> timing, and the root cause is still unattributed.
+>
+> - **Pico 1 soak started 2026-12-14**, build id `1320862`, flashed and verified
+>   over USB. First boot clean: no wedge line, PSRAM bulk OK, SD apps found,
+>   `stack: peak 1732 of 4096` at idle -- the same idle figure the previous
+>   firmware reported just before the flash.
+> - `boot: watchdog_caused_reboot=1` on that first boot is expected: picotool
+>   reboots through the watchdog. It should read 0 after a real power cycle.
+> - **2026-12-14, trigger exercised about 5 times on the Pico 1** (off shortly
+>   after on, short gap, on again): developer reports nothing abnormal, no
+>   wedge banner. **The D101 backlight change is now confirmed by eye** --
+>   backlight, then the usual brief screen noise, then the home screen.
+> - The trigger to exercise on purpose is the known one: **power off shortly
+>   after power on**, then back on after only a short gap.
+> - The 15.3 binaries are kept in `build/archive/2026-08-30-gcc15.3/`
+>   (gitignored, with ELFs and checksums). `build-all.sh --clean` deletes all
+>   of `build/`, archive included.
+>
+> - **Pico 2 tried the same day and is out of service:** keyboard, PSRAM and SD
+>   dead on both compilers' builds, while the Pico 1 works in the same socket.
+>   Needs a bench inspection and reflow: `next-bench-session.md`.
+> - **The Pico 1 is back in and the soak continues**, not reflashed. The swap
+>   interrupted it: there is one PicoCalc, so using the Pico 2 pauses the soak.
+>   Still no wedge reproduced.
+> - **PR #75 merged** (#73, #74), not yet seen on a board.
+>
+> ## Measured, 15.3 -> 16.2
+>
+> Static SRAM: Pico 1 246,864 -> **247,152** (+288, nearly all TinyUSB's
+> RAM-resident buffer copies); Pico 2 499,432 -> **499,368**. Host suites pass,
+> 31 doc images match. **Not re-measured on hardware:** stack high-water
+> under load (1,836 of 4,096 was the 15.3 figure), float behaviour, timing.
+>
+> ## Open from this session
+>
+> - `lint.sh` fails under LLVM 23: 135 findings, 104 of them from
+>   `bugprone-signed-bitwise` and `readability-trailing-comma`. CI does not run
+>   clang-tidy.
+> - CI installs an unpinned distro compiler (13.2.rel1 as of 2026-09-16), so it
+>   does not build with the version tested locally.
+> - **Low-priority polish: brief random noise on the panel at power-on.**
+>   Harmless (developer's call). Likely the panel's uninitialised memory:
+>   `platform::init()` lights the backlight right after `display().init()`,
+>   with no clear seen in between. The candidate fix is to clear before
+>   lighting. **Wait until the soak ends** -- it changes bring-up timing.
+
+---
+
+**Previous session:** 2026-08-30 (later still) — **the wedge recurred, and it
+localized the fault to before the watchdog was armed.** D101 amended and the
+ordering corrected; still **soaking, deliberately not merged.** Branch
+`fix/boot-wedge-diagnostics`.
+
+> ## What the second occurrence settled
+>
+> Trigger: **powered off shortly after power on.** The state, measured before
+> anything disturbed it: **no USB device of any kind** — not BOOTSEL, not CDC —
+> yet holding BOOTSEL and reconnecting mounts `RPI-RP2` fine.
+>
+> That combination is decisive. `stdio_init_all()` is the first line of
+> `main()` and TinyUSB runs off a timer IRQ, so a wedge *past* it still
+> enumerates and merely goes quiet. The hardware watchdog is immune to hung
+> code, so had `boot_trace_begin()` run, the board would have rebooted every
+> 5 s. Neither happened ⇒ **the wedge is before the watchdog is armed**, and
+> the first cut armed it *after* `stdio_init_all()`.
+>
+> **Both earlier candidates are retired — each predicted a USB device.** A
+> bootrom rejecting boot2 shows `RPI-RP2` unprompted; a wedge past stdio
+> enumerates as CDC. And the PMIC/STM32 power-sequencing theory, promoted to
+> leading candidate one message before the probe, is wrong: the Pico has power
+> and the bootrom is healthy.
+>
+> **Do not trust the backlight as a signal.** It is STM32 register 0x05 and the
+> STM32 sits on `MCU_3V3`, which a normal power-off does not drop — so it holds
+> the last level we wrote across a completely dead Pico. The "lit means we got
+> past display init" reasoning written up earlier is wrong.
+>
+> ## What landed on top
+>
+> - `boot_trace_begin()` first in `main()`, ahead of `stdio_init_all()`.
+> - New `kStdio` stage with its own skip escape.
+> - `show_wedge_banner()` — stage and streak on the panel for 5 s before any
+>   UI, because **the stage most worth reporting is the one that takes serial
+>   away**.
+>
+> Costs no further SRAM (246,864, unchanged; +28 on the pre-D101 baseline).
+> Stack high-water 1,692 → 1,836 of 4,096.
+>
+> **Pre-`main()` is still uncovered, deliberately.** Runtime init and static
+> constructors run before any watchdog can be armed. **If the next wedge hangs
+> with no reboot and no banner, that silence is the bisection result** — it
+> localizes the fault there, and the next step would be arming in a
+> high-priority constructor or bringing up UART stdio on GP0/1 (unclaimed by
+> this firmware, but wired to on-board debug circuitry).
+>
+> ## Still true, still the open question
+>
+> **Root cause is not attributed.** Everything so far is instrumentation. What
+> is known: the stuck state is volatile, decays with a long power-off, and the
+> reflash never fixed anything. What is new: it happens before USB comes up,
+> and a fast power-off shortly after power-on provokes it.
+>
+> ## Gotcha worth not re-deriving
+>
+> A Pico on USB power with the **calculator switched off** boots fine but shows
+> no `battery:` line, no PSRAM and no SD. It reads as a triple hardware failure
+> and is just an unpowered mainboard. Cost 20 minutes once.
+
+---
+
+**Previous session:** 2026-08-30 (later) — **a hardware session on the Pico 1 that
+would not boot. It was never bricked, and the reflash was never the fix.**
+Three diagnostic changes landed (**D101**).
+
+> ## The finding, and it overturns how the failure was described
+>
+> Twice, the Pico 1 powered off and would not come back; a BOOTSEL reflash
+> recovered it both times. **Nothing non-volatile was ever wrong.** The
+> firmware cannot corrupt its own image (no `flash_range_*` anywhere in
+> `src/`, no MicroPython flash VFS), the SD block layer is deadline-guarded
+> at every wait, and the state loaders validate magic/dtype/count.
+>
+> **Then the decisive test: left to drain, it booted normally with no
+> reflash.** So the axis was never "power cycle vs. reflash" — it is **short
+> power-off vs. long one**. The stuck state was volatile, with a decay time
+> longer than a normal power-off. `3V3_OUT` is the Pico module's own
+> regulator output and feeds the flash, the PSRAM and the SD card; a chip on
+> it left un-reset while the RP2040 does reset fits everything, and it
+> self-perpetuates because every retry power-cycle is also short.
+>
+> **Root cause is still not attributed.** That is what the instrumentation is
+> for — the next occurrence should name itself.
+>
+> ## What landed (D101)
+>
+> - Backlight on inside `platform::init()`, right after `display().init()`.
+>   Bring-up used to be silent *and* dark, so a wedge in init was
+>   indistinguishable from a board that never started. Lit-but-blank is a
+>   diagnosis; dark is not.
+> - New firmware-only `platform/boot_trace.{hpp,cpp}`: records the bring-up
+>   stage in `__uninitialized_ram` (fault.cpp's mechanism) and reports a
+>   previous boot's wedge on the 30 s heartbeat.
+> - A 5 s watchdog across `platform::init()` + `run_self_tests()`, disarmed
+>   at `kStateLoad`. It covers `psram_spi_init()`'s PIO/DMA waits, which have
+>   **no timeout at all** and which nothing was covering — the bulk test's
+>   watchdog arms later.
+>
+> Cost: **+28 bytes of static SRAM** (246,864 vs 246,836). Both boards build,
+> lint/format pass, 22 host suites / 0 failures.
+>
+> ## What to watch while it soaks
+>
+> 1. **`boot: previous boot wedged at stage <name>, streak <n>`** on the 30 s
+>    heartbeat. That line is the whole point — it names the stage the failure
+>    happens in, which is what nothing could do before.
+> 2. **The backlight change has not been checked visually.** Serial cannot see
+>    the panel and the board was driven over USB all session. One glance on a
+>    physical power-on settles it.
+> 3. **`boot: watchdog_caused_reboot=1` has a new source** — it reads 1 after a
+>    wedge reboot too. Read it alongside the wedge line above it, not as a
+>    power-cycle test on its own. D65 still holds for what it actually measures.
+> 4. If it wedges three times at `kPsram`, the board comes up **without PSRAM**
+>    and a red indicator rather than reboot-looping. PSRAM then stays down for
+>    that whole boot; the next power cycle retries it.
+>
+> ## The bug hardware caught, worth reusing
+>
+> Testing the escape hatch with a temporary injected hang found a defect in the
+> escape hatch itself. Skipping `psram().init()` left the PIO/DMA instance
+> unconfigured, and `main()`'s late-init loop then called `reinit()` on it —
+> DMA channel 0 through a null PIO, spinning forever. **The signature was a
+> live USB device with a main loop that never turned over: enumerated, stable,
+> completely silent.** Worth recognising, because it reads like a dead board
+> and is not one. `Psram::reinit()` now refuses an instance `init()` never
+> configured.
+>
+> The general form: **an escape hatch that has never been fired is a guess.**
+> Three ~5 s reboot cycles and the correct report only appeared after the fix.
+
+---
+
+**Previous session:** 2026-08-30 — **Phase 6.4 is nearly closed, and everything
 is on `main`.** PR [#60](https://github.com/moodoki/graphite_picocalc_gc/pull/60)
 (the phase, 28 commits) and PR
 [#66](https://github.com/moodoki/graphite_picocalc_gc/pull/66) (the chrome

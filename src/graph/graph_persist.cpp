@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <new>
@@ -5,6 +6,8 @@
 
 #include "platform/io_scratch.hpp"
 #include "platform/storage.hpp"
+#include "math/lists.hpp"
+#include "math/named_lists.hpp"
 #include "graph/graph_state.hpp"
 
 namespace graph {
@@ -88,6 +91,74 @@ void migrate_v6(const GraphStateV6& o, GraphState& n) {
     }
 }
 
+bool validate_state(GraphState& s) {
+    const auto mode_v = static_cast<int>(s.mode);
+    const auto angle_v = static_cast<int>(s.angle);
+    const auto disp_v = static_cast<int>(s.display);
+    const auto num_v = static_cast<int>(s.number);
+    if (mode_v < 0 || mode_v > static_cast<int>(Mode::kSeq) || angle_v < 0 ||
+        angle_v > static_cast<int>(math::AngleMode::kDegrees) || disp_v < 0 ||
+        disp_v > static_cast<int>(math::DisplayMode::kEng) || num_v < 0 ||
+        num_v > static_cast<int>(math::NumberMode::kPolar)) {
+        return false;
+    }
+    const auto& w = s.window;
+    if (!std::isfinite(w.x_min) || !std::isfinite(w.x_max) || !(w.x_min < w.x_max) ||
+        !std::isfinite(w.y_min) || !std::isfinite(w.y_max) || !(w.y_min < w.y_max) ||
+        !std::isfinite(w.x_scl) || !(w.x_scl > 0) || !std::isfinite(w.y_scl) || !(w.y_scl > 0)) {
+        return false;
+    }
+    if (!std::isfinite(s.t_step) || !(s.t_step > 0) || !std::isfinite(s.theta_step) ||
+        !(s.theta_step > 0) || !std::isfinite(s.plot_step) || !(s.plot_step > 0)) {
+        return false;
+    }
+    if (s.seq_style > 1) {
+        s.seq_style = 0;
+    }
+    if (s.fix_digits < 0 || s.fix_digits > 9) {
+        s.fix_digits = 2;
+    }
+    for (uint8_t& sm : s.shade_mode) {
+        if (sm > 2) {
+            sm = 0;
+        }
+    }
+    constexpr int kMaxListRef = math::kNamedRefBase + math::NamedLists::kMax;
+    for (StatPlotConfig& sp : s.stat_plots) {
+        if (static_cast<int>(sp.type) >= kStatPlotTypeCount) {
+            sp.type = StatPlotType::kScatter;
+            sp.enabled = false;
+        }
+        if (sp.mark > 2) {
+            sp.mark = 0;
+        }
+        if (sp.x_list >= kMaxListRef) {
+            sp.x_list = 0;
+        }
+        if (sp.y_list >= kMaxListRef) {
+            sp.y_list = 1;
+        }
+    }
+    for (auto& expr : s.y.expr) {
+        expr[config::kMaxExprLen - 1] = 0;
+    }
+    for (int i = 0; i < kParametricSlots; ++i) {
+        s.param.x_expr[i][config::kMaxExprLen - 1] = 0;
+        s.param.y_expr[i][config::kMaxExprLen - 1] = 0;
+    }
+    for (auto& expr : s.polar.expr) {
+        expr[config::kMaxExprLen - 1] = 0;
+    }
+    for (auto& expr : s.seq.expr) {
+        expr[config::kMaxExprLen - 1] = 0;
+    }
+    uint8_t& radicals = s.reserved_4d[GraphState::kFactorRadicalsByte];
+    if (radicals > 1) {
+        radicals = 0;
+    }
+    return true;
+}
+
 }  // namespace
 
 bool GraphState::save(platform::Storage& storage) const {
@@ -115,10 +186,11 @@ bool GraphState::load(platform::Storage& storage) {
         storage.file_size(kPath) == static_cast<long>(sizeof(h) + sizeof(GraphState))) {
         const int n = storage.read_file_range(kPath, sizeof(h), reinterpret_cast<uint8_t*>(this),
                                               sizeof(GraphState));
-        if (n == static_cast<int>(sizeof(GraphState))) {
+        if (n == static_cast<int>(sizeof(GraphState)) && validate_state(*this)) {
             return true;
         }
-        // Read failed part-way: back to defaults, built in place (a
+        // Read failed part-way, or the contents are nonsense (upstream's
+        // validate_state): back to defaults, built in place (a
         // GraphState{} temporary would be ~9.5 KB on a 4 KB stack).
         this->~GraphState();
         new (this) GraphState();
@@ -133,6 +205,11 @@ bool GraphState::load(platform::Storage& storage) {
             return false;
         }
         migrate_v6(img.state, *this);
+        if (!validate_state(*this)) {
+            this->~GraphState();
+            new (this) GraphState();
+            return false;
+        }
         save(storage);  // rewrite as PCG7 so this runs once
         return true;
     }

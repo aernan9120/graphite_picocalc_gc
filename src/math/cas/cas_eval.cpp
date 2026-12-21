@@ -7,6 +7,7 @@
 #include <iterator>
 
 #include "math/cas/calculus.hpp"
+#include "math/arg_split.hpp"
 #include "math/cas/derivative.hpp"
 #include "math/cas/expand.hpp"
 #include "math/cas/factor.hpp"
@@ -15,6 +16,7 @@
 #include "math/cas/serialize.hpp"
 #include "math/cas/simplify.hpp"
 #include "math/cas/solve.hpp"
+#include "math/scratch.hpp"
 
 namespace math::cas {
 
@@ -41,41 +43,22 @@ bool is_known_op(const char* name, std::size_t name_len) {
     return is_command_name(name, name_len);  // one list, in the parser
 }
 
-// Split the (already inner) argument string at top-level commas — commas
-// inside nested parens are not separators. Writes up to kMaxArgs NUL-terminated
-// pieces into arg_buf[i] (each capacity kArgCap) and returns the count, or -1
-// if there are too many args or one is too long.
+// Copy split arguments from math::split_args into fixed NUL-terminated
+// buffers (capacity kArgCap). Returns count, or -1 on overflow.
 constexpr std::size_t kArgCap = 96;
-int split_args(const char* inner, char arg_buf[kMaxArgs][kArgCap]) {
-    int count = 0;
-    int depth = 0;
-    std::size_t out = 0;
-    if (count >= kMaxArgs) {
+int split_args_buf(const char* inner, char arg_buf[kMaxArgs][kArgCap]) {
+    const char* starts[kMaxArgs];
+    std::size_t lens[kMaxArgs];
+    const int count = math::split_args(inner, std::strlen(inner), starts, lens, kMaxArgs);
+    if (count < 0) {
         return -1;
     }
-    for (const char* p = inner;; ++p) {
-        const char c = *p;
-        if (c == '(' || c == '{') {
-            ++depth;
-        } else if (c == ')' || c == '}') {
-            --depth;
-        }
-        if ((c == ',' && depth == 0) || c == '\0') {
-            arg_buf[count][out < kArgCap ? out : kArgCap - 1] = '\0';
-            ++count;
-            out = 0;
-            if (c == '\0') {
-                break;
-            }
-            if (count >= kMaxArgs) {
-                return -1;
-            }
-            continue;
-        }
-        if (out + 1 >= kArgCap) {
+    for (int i = 0; i < count; ++i) {
+        if (lens[i] + 1 >= kArgCap) {
             return -1;
         }
-        arg_buf[count][out++] = c;
+        std::memcpy(arg_buf[i], starts[i], lens[i]);
+        arg_buf[i][lens[i]] = '\0';
     }
     return count;
 }
@@ -386,7 +369,7 @@ Expr* nested_command(const char* op, const char* inner, int depth, const char** 
         *err = "Too complex";
         return nullptr;
     }
-    const int argc = split_args(inner, args);
+    const int argc = split_args_buf(inner, args);
     if (!is_series_shape(op, argc, args)) {
         return nullptr;  // *err stays nullptr: not a command (sum(L1))
     }
@@ -619,7 +602,7 @@ HomeResult evaluate_once(const char* input, bool allow_complex) {
     inner[inner_len] = '\0';
 
     static char args[kMaxArgs][kArgCap];
-    const int argc = split_args(inner, args);
+    const int argc = split_args_buf(inner, args);
     if (argc < 1 || args[0][0] == '\0') {
         return make_error("Bad arguments", op, 'x');
     }
@@ -653,6 +636,7 @@ HomeResult evaluate_once(const char* input, bool allow_complex) {
         }
     }
 
+    const math::scratch::ComputeLease cas_lease(math::scratch::Owner::kCas);
     g_cas_pool.reset();
 
     HomeResult r;

@@ -26,6 +26,8 @@ const char* const kCommandNames[] = {"simplify", "expand", "factor",   "diff",  
 CommandHook g_command_hook = nullptr;
 
 // Named constants (nullary FUNC nodes), matched without a following '('.
+// Only pi: `e` stays the variable e, which the CAS reads as Euler's number
+// (simplify, solve, integ and calculus all expect it there).
 const char* const kConstNames[] = {"pi"};
 
 // Nesting cap (D45). Every level of parens, function argument or unary sign
@@ -196,8 +198,14 @@ struct Parser {
             return nullptr;
         }
         if (peek() == '^') {
+            if (depth >= kMaxDepth) {
+                fail("too deeply nested");
+                return nullptr;
+            }
             ++p;
+            ++depth;
             Expr* exp = parse_unary();  // right-associative; allows x^-1, x^2^3
+            --depth;
             if (exp == nullptr) {
                 return nullptr;
             }

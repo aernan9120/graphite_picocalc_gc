@@ -92,7 +92,7 @@ display rather than reproducing a $96\times64$ monochrome one.
 
 | | Pico 1 H (RP2040) | Pico 2 H (RP2350) |
 |---|---|---|
-| CPU | $2\times$ Cortex-M0+ @ 133 MHz | $2\times$ Cortex-M33 @ 150 MHz |
+| CPU | $2\times$ Cortex-M0+ @ 125 MHz | $2\times$ Cortex-M33 @ 150 MHz |
 | SRAM | 264 KB | 520 KB |
 | Flash | 2 MB | 4 MB |
 | FPU | None (ROM softfloat) | Single-precision hardware |
@@ -126,7 +126,7 @@ git clone -b 2.2.0 --recurse-submodules https://github.com/raspberrypi/pico-sdk.
 # 3. Environment (the toolchain path carries its version — check yours with
 #    ls -d /Applications/ArmGNUToolchain/*/arm-none-eabi | sort -V | tail -1)
 export PICO_SDK_PATH="$PWD/pico-sdk"
-export PICO_TOOLCHAIN_PATH="/Applications/ArmGNUToolchain/15.3.rel1/arm-none-eabi"
+export PICO_TOOLCHAIN_PATH="/Applications/ArmGNUToolchain/16.2.rel1/arm-none-eabi"
 
 # 4. Build → build/pico{,2}/picocalc_graphcalc.uf2
 ./scripts/build-all.sh
@@ -135,7 +135,7 @@ export PICO_TOOLCHAIN_PATH="/Applications/ArmGNUToolchain/15.3.rel1/arm-none-eab
 cp build/pico/picocalc_graphcalc.uf2 /Volumes/RPI-RP2/
 ```
 
-Already running Graphite? **Home → `F4` MODE → "Reboot to bootloader"** saves
+Already running Graphite? **Home → `F3` MODE → "Reboot to bootloader"** saves
 reaching for the button. Full setup notes:
 [docs/dev-environment.md](docs/dev-environment.md).
 

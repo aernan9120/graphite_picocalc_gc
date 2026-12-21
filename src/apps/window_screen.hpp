@@ -15,6 +15,9 @@ public:
     void on_activate() override;
     bool on_key(const platform::KeyEvent& ev) override;
     void render(gfx::Framebuffer& fb) override;
+    const char* status_title(char* /*buf*/, std::size_t /*cap*/) const override {
+        return "WINDOW SETTINGS";
+    }
 
 private:
     static constexpr int kMaxFields = 10;
@@ -32,7 +35,6 @@ private:
     static int fields(FieldRef* out);
     static int field_count();
     static double* field_ptr(int i);
-    static const char* field_name(int i);
     void begin_edit();
     void commit_edit();
 };

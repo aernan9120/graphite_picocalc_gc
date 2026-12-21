@@ -207,19 +207,10 @@ bool SlotEditorScreen::handle_key(const platform::KeyEvent& ev) {
         case Key::kF1:
             return true;
         case Key::kF2:
-            ui::screen_manager().push(&window_screen());
-            return true;
         case Key::kF3:
-            ui::screen_manager().push(&mode_screen());
-            return true;
         case Key::kF4:
-            goto_graph_trace();
-            return true;
         case Key::kF5:
-            // Toggle-style jump: popping back when the graph is right
-            // beneath keeps repeated editor<->graph hops from stacking.
-            ui::screen_manager().switch_to(&graph_screen());
-            return true;
+            return handle_global_fkeys(ev);
         case Key::kEscape:
             ui::screen_manager().pop();
             return true;
@@ -238,11 +229,6 @@ void SlotEditorScreen::render(gfx::Framebuffer& fb) {
     const auto& font = gfx::main_font();
 
     fb.clear(kBlack);
-    // The shared bar, not a local copy of its first two lines. Five files
-    // had grown that copy and every one of them silently dropped D26's
-    // SD/PSRAM health indicators (#62) -- so a failing card was invisible
-    // on exactly the screens a user might be sitting on.
-    ui::draw_status_bar(fb, title());
 
     const int vis = visible_rows();
     for (int i = top_; i < top_ + vis && i < field_count_; ++i) {
@@ -251,7 +237,7 @@ void SlotEditorScreen::render(gfx::Framebuffer& fb) {
         const bool sel = (i == selected_);
         if (sel) {
             fb.fill_rect(0, row - 2, platform::kScreenW, row_h(i),
-                         platform::Color::from_rgb(0, 0, 60));
+                         ui::kSelectBg);
         }
 
         char label[12];  // "u(nMin)=" needs 9 (4D.8)
@@ -303,7 +289,7 @@ void SlotEditorScreen::render(gfx::Framebuffer& fb) {
 
     // Softkey bar
     const int sk = platform::kScreenH - kSoftkeyH;
-    fb.fill_rect(0, sk, platform::kScreenW, kSoftkeyH, platform::Color::from_rgb(30, 30, 30));
+    fb.fill_rect(0, sk, platform::kScreenW, kSoftkeyH, ui::kBarBg);
     font.draw_string(fb, 2, sk + 4, softkey_text(), kGrayLine);
 }
 

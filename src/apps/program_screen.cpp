@@ -90,8 +90,11 @@ void ProgramScreen::on_activate() {
 
 void ProgramScreen::queue_app(const char* path, const char* name) {
     app_mode_ = true;
+    canvas_mode_ = false;
+    showing_output_ = false;
     pending_app_ = path;
     app_name_ = name;
+    set_dirty_tracking(false);
 }
 
 void ProgramScreen::open_editor() {
@@ -122,6 +125,11 @@ int ProgramScreen::visible_rows() const {
     return (bottom - kTextTop) / gfx::main_font().height();
 }
 
+int ProgramScreen::output_rows() const {
+    const int rows = visible_rows() - 1;  // the header takes one
+    return rows > 1 ? rows : 1;
+}
+
 bool ProgramScreen::prepare_run() {
     g_log.clear();
     top_line_ = 0;
@@ -147,7 +155,35 @@ void ProgramScreen::run_current() {
 void ProgramScreen::finish_run() {
     scripting::python().set_output_callback(nullptr);
 
-    std::snprintf(header_, sizeof(header_), "%s   heap %u free%s", last_run_ok_ ? "done" : "raised",
+    // D58: if HOME interrupted the script while the main loop was blocked
+    // inside exec(), tear down the runtime and return straight to HomeScreen.
+    if (scripting::python().take_home_requested()) {
+        app_mode_ = false;
+        canvas_mode_ = false;
+        showing_output_ = false;
+        pending_app_ = nullptr;
+        app_name_ = nullptr;
+        set_dirty_tracking(false);
+        scripting::python().shutdown();
+        ui::screen_manager().pop_to_root();
+        return;
+    }
+
+    const bool interrupted = scripting::python().last_run_interrupted();
+    if (app_mode_ && interrupted && (g_log.empty() || calc_api_canvas_owns_display() != 0)) {
+        exit_app();
+        return;
+    }
+    if (!app_mode_ && interrupted && calc_api_canvas_owns_display() != 0) {
+        canvas_mode_ = false;
+        showing_output_ = false;
+        set_dirty_tracking(false);
+        invalidate_all();
+        return;
+    }
+
+    std::snprintf(header_, sizeof(header_), "%s   heap %u free%s",
+                  interrupted ? "stopped" : (last_run_ok_ ? "done" : "raised"),
                   static_cast<unsigned>(scripting::python().heap_free()),
                   g_log.truncated() ? "  (trimmed)" : "");
 
@@ -156,7 +192,7 @@ void ProgramScreen::finish_run() {
     // choice is right for both, and the failing case is the one where
     // the user cannot get the information any other way.
     if (!last_run_ok_) {
-        const int over = g_log.line_count() - visible_rows();
+        const int over = g_log.line_count() - output_rows();
         top_line_ = over > 0 ? over : 0;
     }
 
@@ -166,10 +202,11 @@ void ProgramScreen::finish_run() {
     // itself and still render nothing until the script returned. Same shape
     // as 6B.12 buffering output instead of streaming it.
     //
-    // Only on a clean run. A script that raised has a traceback the user
-    // needs to read, and hiding it behind a graph would be the wrong call
-    // even though the plot commands before the failure did take effect.
-    if (last_run_ok_ && calc_api_take_show_graph() != 0) {
+    // Only on a clean, non-interrupted run. A script that raised has a
+    // traceback the user needs to read, and hiding it behind a graph would
+    // be the wrong call even though the plot commands before the failure did
+    // take effect.
+    if (last_run_ok_ && !interrupted && calc_api_take_show_graph() != 0) {
         ui::screen_manager().push(&graph_screen());
         return;
     }
@@ -209,6 +246,9 @@ bool ProgramScreen::on_key(const platform::KeyEvent& ev) {
     }
 
     if (showing_output_) {
+        if (!ev.pressed) {
+            return true;
+        }
         switch (ev.key) {
             case Key::kEscape:
             case Key::kF1:
@@ -229,7 +269,7 @@ bool ProgramScreen::on_key(const platform::KeyEvent& ev) {
                 }
                 return true;
             case Key::kDown: {
-                const int over = g_log.line_count() - visible_rows();
+                const int over = g_log.line_count() - output_rows();
                 if (over > 0 && top_line_ < over) {
                     ++top_line_;
                     invalidate_all();
@@ -278,13 +318,10 @@ void ProgramScreen::render_output(gfx::Framebuffer& fb) {
     const int fw = font.width();
 
     fb.clear(kBlack);
-    // An SD app is titled with its own name, so the pane confirms which
-    // tile actually ran — the one thing the launcher cannot show.
-    ui::draw_status_bar(fb, app_mode_ && app_name_ != nullptr ? app_name_ : "PY OUTPUT");
 
     font.draw_string(fb, 2, kTextTop, header_, last_run_ok_ ? kGreen : kRed);
 
-    const int rows = visible_rows() - 1;  // the header takes one
+    const int rows = output_rows();
     const int cols = platform::kScreenW / fw;
     for (int r = 0; r < rows; ++r) {
         const int i = top_line_ + r;
@@ -315,6 +352,15 @@ void ProgramScreen::render(gfx::Framebuffer& fb) {
         return;
     }
     ui::text_editor().render(fb);
+}
+
+const char* ProgramScreen::status_title(char* buf, std::size_t cap) const {
+    if (showing_output_) {
+        // An SD app is titled with its own name, so the pane confirms which
+        // tile actually ran — the one thing the launcher cannot show.
+        return app_mode_ && app_name_ != nullptr ? app_name_ : "PY OUTPUT";
+    }
+    return ui::text_editor().format_title(buf, cap);
 }
 
 ProgramScreen& program_screen() {
