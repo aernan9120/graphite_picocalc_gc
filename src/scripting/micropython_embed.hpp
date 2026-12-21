@@ -84,6 +84,18 @@ public:
     // is a measurement, not an argument (D47/D48).
     static std::size_t stack_limit();
 
+    // True once if HOME interrupted the most recent run (D58), clearing the
+    // latch so callers return straight to the home screen instead of showing
+    // an output pane or staying trapped in a blocking script loop.
+    bool take_home_requested();
+
+    // True when the most recent exec()/exec_file() stopped due to a user
+    // ESC/HOME interrupt (no traceback printed).
+    bool last_run_interrupted() const { return last_interrupted_; }
+
+    // Non-polling read of the live interrupt latch for the C boundary.
+    bool is_interrupted() const { return interrupt_pending_; }
+
     // --- Called from mp_port.c's C boundary, not by application code ---
 
     // Fans MicroPython's stdout out to the registered callback.
@@ -111,6 +123,7 @@ private:
     // keyboard when there is actually a script to interrupt.
     bool running_script_ = false;
     bool interrupt_pending_ = false;
+    bool last_interrupted_ = false;
     std::uint32_t last_poll_ms_ = 0;
 };
 

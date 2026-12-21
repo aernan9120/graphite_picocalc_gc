@@ -26,7 +26,8 @@ bool nonneg_int(const Expr* e, int* out) {
         return false;
     }
     const double p = e->num_val;
-    if (p < 0.0 || std::floor(p) != p) {
+    // The upper bound keeps the cast defined (x^1e30, upstream f1a34ad).
+    if (p < 0.0 || p > 1e6 || std::floor(p) != p) {
         return false;
     }
     *out = static_cast<int>(p);
@@ -229,7 +230,9 @@ bool poly_eval_tree(const Expr* e, char var, cplx* out, int maxdeg, int* deg, in
                 out[0] = std::pow(s->t[0], p);
                 return std::isfinite(out[0].real()) && std::isfinite(out[0].imag());
             }
-            if (p < 0.0 || std::floor(p) != p || bd * p > maxdeg) {
+            // A cap on p too: a constant base (bd == 0) passes bd * p, and
+            // 2^1e30 would loop that many times (and overflow the cast).
+            if (p < 0.0 || p > 1024.0 || std::floor(p) != p || bd * p > maxdeg) {
                 return false;
             }
             out[0] = 1.0;

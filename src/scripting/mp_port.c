@@ -120,7 +120,12 @@ int picocalc_mp_exec_str(const char* src) {
         nlr_pop();
         return 1;
     }
-    mp_obj_print_exception(&mp_plat_print, (mp_obj_t)nlr.ret_val);
+    mp_obj_t exc = (mp_obj_t)nlr.ret_val;
+    if (picocalc_py_was_interrupted() != 0 &&
+        mp_obj_exception_match(exc, MP_OBJ_FROM_PTR(&mp_type_KeyboardInterrupt))) {
+        return 2;
+    }
+    mp_obj_print_exception(&mp_plat_print, exc);
     return 0;
 }
 
@@ -185,7 +190,8 @@ static void script_reader_close(void* data) {
 // source name and backs the reader. Callers pass a pointer into the
 // permanent SdAppManifest table (§4.5), not a stack buffer.
 int picocalc_mp_exec_file(const char* path) {
-    if (path == NULL || calc_api_file_exists(path) == 0) {
+    int exists = 0;
+    if (path == NULL || calc_api_file_exists(path, &exists, NULL) != kCalcOk || exists == 0) {
         return -1;
     }
     g_script_reader.path = path;
@@ -216,7 +222,12 @@ int picocalc_mp_exec_file(const char* path) {
         nlr_pop();
         return 1;
     }
-    mp_obj_print_exception(&mp_plat_print, (mp_obj_t)nlr.ret_val);
+    mp_obj_t exc = (mp_obj_t)nlr.ret_val;
+    if (picocalc_py_was_interrupted() != 0 &&
+        mp_obj_exception_match(exc, MP_OBJ_FROM_PTR(&mp_type_KeyboardInterrupt))) {
+        return 2;
+    }
+    mp_obj_print_exception(&mp_plat_print, exc);
     return 0;
 }
 

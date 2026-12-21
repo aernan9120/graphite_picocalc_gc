@@ -1,9 +1,12 @@
 #include "platform/display.hpp"
 
+#include <cstring>
+
 #include "hardware/dma.h"
 #include "hardware/gpio.h"
 #include "hardware/i2c.h"
 #include "hardware/spi.h"
+#include "pico/platform.h"
 
 extern "C" {
 #include "i2ckbd/i2ckbd.h"
@@ -121,13 +124,37 @@ void __not_in_flash_func(Display::push_rect_dma)(int x, int y, int w, int h, con
     lcd_spi_raise_cs();
 }
 
+void Display::clear(Color color) {
+    static_assert(kScreenH % kChunkLines == 0, "kScreenH must be a multiple of kChunkLines");
+    if (color.rgb565 == 0) {
+        std::memset(staging[0], 0, kChunkPixels * 3);
+    } else {
+        const uint8_t r = lut5[(color.rgb565 >> 11) & 0x1F];
+        const uint8_t g = lut6[(color.rgb565 >> 5) & 0x3F];
+        const uint8_t b = lut5[color.rgb565 & 0x1F];
+        uint8_t* dst = staging[0];
+        for (int i = 0; i < kChunkPixels; ++i) {
+            *dst++ = r;
+            *dst++ = g;
+            *dst++ = b;
+        }
+    }
+    define_region_spi(0, 0, kScreenW - 1, kScreenH - 1, 1);
+    constexpr int kChunks = kScreenH / kChunkLines;
+    for (int c = 0; c < kChunks; ++c) {
+        spi_write_fast(Pico_LCD_SPI_MOD, staging[0], kChunkPixels * 3);
+    }
+    spi_finish(Pico_LCD_SPI_MOD);
+    lcd_spi_raise_cs();
+}
+
 void Display::set_backlight(uint8_t level) {
     // STM32 register 0x05 = LCD backlight; write form sets bit 7.
     uint8_t msg[2] = {static_cast<uint8_t>(0x05 | 0x80), level};
     i2c_write_timeout_us(I2C_KBD_MOD, I2C_KBD_ADDR, msg, 2, false, 100000);
 }
 
-Display& display() {
+Display& __not_in_flash_func(display)() {
     static Display instance;
     return instance;
 }

@@ -309,6 +309,16 @@ EditorAction TextEditorWidget::on_key(const platform::KeyEvent& ev) {
     return EditorAction::kConsumed;
 }
 
+const char* TextEditorWidget::format_title(char* buf, std::size_t cap) const {
+    const char* name = path_[0] != 0 ? std::strrchr(path_, '/') : nullptr;
+    // The modified marker goes BEFORE the name. After it, a name long enough
+    // to be shortened took the marker with it, and a modified file looked
+    // saved (#74).
+    std::snprintf(buf, cap, "%s %s%s", cfg_.title != nullptr ? cfg_.title : "EDIT",
+                  buf_.dirty() ? "*" : "", name != nullptr ? name + 1 : "(unsaved)");
+    return buf;
+}
+
 void TextEditorWidget::render(gfx::Framebuffer& fb) {
     using namespace platform::colors;
     const auto& font = gfx::main_font();
@@ -316,15 +326,6 @@ void TextEditorWidget::render(gfx::Framebuffer& fb) {
     const int fw = font.width();
 
     fb.clear(kBlack);
-
-    char title[40];
-    const char* name = path_[0] != 0 ? std::strrchr(path_, '/') : nullptr;
-    // The modified marker goes BEFORE the name. After it, a name long enough
-    // to be shortened took the marker with it, and a modified file looked
-    // saved (#74).
-    std::snprintf(title, sizeof(title), "%s %s%s", cfg_.title != nullptr ? cfg_.title : "EDIT",
-                  buf_.dirty() ? "*" : "", name != nullptr ? name + 1 : "(unsaved)");
-    draw_status_bar(fb, title);
 
     const int rows = visible_rows();
     const int cols = visible_cols();
@@ -368,8 +369,7 @@ void TextEditorWidget::render(gfx::Framebuffer& fb) {
 
     // The modal prompt replaces the softkey bar outright.
     if (prompt_.active()) {
-        fb.fill_rect(0, bar_y, platform::kScreenW, kSoftkeyBarH,
-                     platform::Color::from_rgb(30, 30, 30));
+        fb.fill_rect(0, bar_y, platform::kScreenW, kSoftkeyBarH, ui::kBarBg);
         prompt_.render(fb, 2, bar_y + 2, platform::kScreenW - 4, font);
         return;
     }
@@ -385,7 +385,7 @@ void TextEditorWidget::render(gfx::Framebuffer& fb) {
         // Aligned to the text row grid so it covers the last line
         // cleanly rather than straddling two.
         const int band_y = kTextTop + (rows - 1) * fh;
-        fb.fill_rect(0, band_y, platform::kScreenW, fh, platform::Color::from_rgb(30, 30, 30));
+        fb.fill_rect(0, band_y, platform::kScreenW, fh, ui::kBarBg);
         font.draw_string(fb, 2, band_y, status_, exit_armed_ ? kRed : kGreen);
     }
 

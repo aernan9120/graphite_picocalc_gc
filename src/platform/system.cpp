@@ -8,6 +8,7 @@
 #include "hardware/structs/sysinfo.h"
 #endif
 #include "hardware/i2c.h"
+#include "pico/bootrom.h"
 #include "pico/time.h"
 
 #include "platform/keyboard.hpp"
@@ -216,6 +217,10 @@ float die_temp_c() {
         last_ms = now;
     }
     return cached;
+}
+
+void reboot_bootloader() {
+    reset_usb_boot(0, 0);
 }
 
 }  // namespace platform

@@ -21,6 +21,7 @@
 #include "math/lists.hpp"
 #include "math/matrix.hpp"
 #include "math/named_lists.hpp"
+#include "math/scratch.hpp"
 #include "math/solve_expr.hpp"
 #include "math/unified_home.hpp"
 #include "math/units.hpp"
@@ -102,8 +103,6 @@ char* g_hist_io = reinterpret_cast<char*>(platform::io_scratch());
 // references and every sizeof() at the use sites keeps its old value.
 struct EvalScratch {
     char result[128];
-    char text[120];
-    char num[64];
     char expr[160];
 };
 EvalScratch g_eval;
@@ -261,7 +260,7 @@ void HomeScreen::draw_result_window(gfx::Framebuffer& fb, int y, const gfx::Font
 }
 
 void HomeScreen::persist_history_line(const char* expr, const char* result, ResultKind kind) {
-    auto& fs = platform::storage();
+    const auto& fs = platform::storage();
     if (!fs.mounted()) {
         return;
     }
@@ -292,7 +291,7 @@ void HomeScreen::persist_history_line(const char* expr, const char* result, Resu
 }
 
 void HomeScreen::compact_history() {
-    auto& fs = platform::storage();
+    const auto& fs = platform::storage();
     if (!fs.mounted()) {
         return;
     }
@@ -331,7 +330,7 @@ void HomeScreen::load_variables() {
 }
 
 void HomeScreen::load_state() {
-    auto& fs = platform::storage();
+    const auto& fs = platform::storage();
     if (!fs.mounted()) {
         return;
     }
@@ -386,28 +385,6 @@ void HomeScreen::load_state() {
     }
     scroll_ = 0;
 }
-
-namespace {
-
-// "num" or "num>a" for the store form (shared by the scalar and
-// list-expression result paths).
-void format_scalar_result(const math::EvalResult& res, char* out, size_t out_len) {
-    if (!res.ok) {
-        std::snprintf(out, out_len, "%s", res.error);
-        return;
-    }
-    char num[24];
-    math::format_number(res.value, num, sizeof(num));
-    if (res.stored_var >= 0) {
-        const char name =
-            res.stored_var < 26 ? static_cast<char>('a' + res.stored_var) : 't';  // theta
-        std::snprintf(out, out_len, "%s%c%c", num, gfx::kGlyphStore, name);
-    } else {
-        std::snprintf(out, out_len, "%s", num);
-    }
-}
-
-}  // namespace
 
 void HomeScreen::evaluate_input(bool force_decimal) {
     if (input_.empty()) {
@@ -793,7 +770,7 @@ bool HomeScreen::handle_command(const char* cmd) {
         hist_nav_ = -1;
         result_full_[0] = 0;
         result_scroll_ = 0;
-        auto& fs = platform::storage();
+        const auto& fs = platform::storage();
         if (fs.mounted()) {
             fs.delete_file(kHistoryPath);
         }
@@ -892,14 +869,16 @@ bool HomeScreen::handle_command(const char* cmd) {
         g_py_line[0] = 0;
         scripting::python().set_output_callback(&capture_py_line);
         const bool ok = scripting::python().exec(src);
+        const bool interrupted = scripting::python().last_run_interrupted();
         scripting::python().set_output_callback(nullptr);
         // Trailing newline from print() is noise in a one-line result.
         while (g_py_line_len > 0 &&
                (g_py_line[g_py_line_len - 1] == '\n' || g_py_line[g_py_line_len - 1] == '\r')) {
             g_py_line[--g_py_line_len] = 0;
         }
-        push_entry(cmd, g_py_line_len > 0 ? g_py_line : (ok ? "ok" : "error"),
-                   ok ? ResultKind::kPlain : ResultKind::kError);
+        push_entry(
+            cmd, g_py_line_len > 0 ? g_py_line : (interrupted ? "stopped" : (ok ? "ok" : "error")),
+            ok ? ResultKind::kPlain : ResultKind::kError);
         // A script that drew (6B.8) has scribbled straight onto the panel,
         // and this screen tracks dirty bands — submit_input's own
         // invalidate() covers rows 0..kSoftkeyY, so the softkey bar below it
@@ -917,7 +896,7 @@ bool HomeScreen::handle_command(const char* cmd) {
         // for the same reason ProgramScreen defers it: the binding ran inside
         // the VM inside this on_key, and pushing a screen from there would
         // nest screen management inside itself.
-        if (ok && calc_api_take_show_graph() != 0) {
+        if (ok && !interrupted && calc_api_take_show_graph() != 0) {
             ui::screen_manager().push(&graph_screen());
         }
         return true;
@@ -1060,20 +1039,11 @@ bool HomeScreen::on_key(const platform::KeyEvent& ev) {
         // Global F-key scheme (2026-07-18 remap, TI-84-shaped):
         // F1 editor, F2 window, F3 mode, F4 trace, F5 graph.
         case Key::kF1:
-            push_mode_editor();
-            return true;
         case Key::kF2:
-            ui::screen_manager().push(&window_screen());
-            return true;
         case Key::kF3:
-            ui::screen_manager().push(&mode_screen());
-            return true;
         case Key::kF4:
-            goto_graph_trace();
-            return true;
         case Key::kF5:
-            ui::screen_manager().push(&graph_screen());
-            return true;
+            return handle_global_fkeys(ev);
         case Key::kF6:  // App launcher (Phase 6A.4; F6 = Shift+F1 on the unit)
             ui::screen_manager().push(&launcher_screen());
             return true;
@@ -1093,12 +1063,12 @@ void HomeScreen::render(gfx::Framebuffer& fb) {
 
     fb.clear(kBlack);
 
-    ui::draw_status_bar(fb, "HOME");
 
     // History: newest at the bottom. Expressions render as 2D typeset
     // math (task 3.6); numeric/error results stay as plain text, while CAS
     // symbolic results are typeset in the accent color (Phase 5, 4D.21).
     const render::Metrics metrics{font.width(), font.height()};
+    const math::scratch::ComputeLease render_lease(math::scratch::Owner::kRenderPool);
     const int visible = visible_count();  // cls hides older entries
     const InputBand band = input_band();
     drawn_input_top_ = band.top;
@@ -1188,18 +1158,7 @@ void HomeScreen::render(gfx::Framebuffer& fb) {
                          kGridLine);
     }
 
-    const char* f1 = "Y=";
-    switch (graph::state().mode) {
-        case graph::Mode::kParametric:
-            f1 = "PAR";
-            break;
-        case graph::Mode::kPolar:
-            f1 = "R=";
-            break;
-        default:
-            break;
-    }
-    const char* const keys[6] = {f1, "WIN", "MODE", "TRC", "GRPH", "APPS"};
+    const char* const keys[6] = {mode_editor_label(), "WIN", "MODE", "TRC", "GRPH", "APPS"};
     ui::draw_softkeys(fb, keys);
 }
 

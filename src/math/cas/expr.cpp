@@ -19,6 +19,11 @@ std::uint8_t* ExprPool::base() const {
 
 void* ExprPool::alloc_raw(std::size_t bytes, std::size_t align) {
     std::uint8_t* region = base();
+    if (region == math::scratch::compute_region()) {
+        // Only the shared region has other owners (PSRAM or the fast pool
+        // set by set_region() is the CAS's own).
+        math::scratch::assert_compute_free_or(math::scratch::Owner::kCas);
+    }
     void* cur = region + offset_;
     // The ceiling is the scratch end, not the arena end — held scratch arrays
     // are live memory. Without this the node end bumps straight through them
@@ -42,6 +47,9 @@ Expr* ExprPool::alloc() {
 }
 
 void* ExprPool::alloc_scratch(std::size_t bytes, std::size_t align) {
+    if (base() == math::scratch::compute_region()) {
+        math::scratch::assert_compute_free_or(math::scratch::Owner::kCas);
+    }
     // Grow down from the top. Both regions are 16-byte aligned (see
     // scratch.cpp), so aligning the offset aligns the address.
     const std::size_t top = capacity() - scratch_used_;

@@ -32,6 +32,7 @@ public:
     bool on_key(const platform::KeyEvent& ev) override;
     void render(gfx::Framebuffer& fb) override;
     bool owns_display() const override { return canvas_mode_; }
+    const char* status_title(char* buf, std::size_t cap) const override;
 
     // Runs the editor's current text. Called through the widget's
     // on_run hook once it has saved, so what runs and what is on disk
@@ -75,6 +76,7 @@ private:
     bool last_run_ok_ = true;
 
     int visible_rows() const;
+    int output_rows() const;
     void render_output(gfx::Framebuffer& fb);
 
     // The half of a run that is the same whichever way the source

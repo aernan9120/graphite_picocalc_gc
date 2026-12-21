@@ -114,7 +114,6 @@ void ConstScreen::render(gfx::Framebuffer& fb) {
     const auto& font = gfx::main_font();
 
     fb.clear(kBlack);
-    ui::draw_status_bar(fb, "CONSTANTS");
 
     int count = 0;
     const auto* cs = math::constants(&count);
@@ -125,7 +124,7 @@ void ConstScreen::render(gfx::Framebuffer& fb) {
         }
         const int y = kTopY + r * kRowH;
         if (i == selected_) {
-            fb.fill_rect(0, y - 2, platform::kScreenW, kRowH, platform::Color::from_rgb(0, 0, 60));
+            fb.fill_rect(0, y - 2, platform::kScreenW, kRowH, ui::kSelectBg);
         }
         font.draw_string(fb, kSymX, y, cs[i].symbol, kGreen);
         font.draw_string(fb, kNameX, y, cs[i].name, kGrayLine);
@@ -142,7 +141,7 @@ void ConstScreen::render(gfx::Framebuffer& fb) {
     }
 
     const int sk = platform::kScreenH - 20;
-    fb.fill_rect(0, sk, platform::kScreenW, 20, platform::Color::from_rgb(30, 30, 30));
+    fb.fill_rect(0, sk, platform::kScreenW, 20, ui::kBarBg);
     font.draw_string(fb, 2, sk + 4, "ENTER:INSERT <>:DESC ESC:BACK", kGrayLine);
 }
 
